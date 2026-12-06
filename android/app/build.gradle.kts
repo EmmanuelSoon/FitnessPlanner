@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.example.fitness_planner"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37 // health 14 & flutter_local_notifications 23 require compileSdk 37+
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
