@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fitness_planner/data/mesocycle_repository.dart';
 import 'package:fitness_planner/data/override_repository.dart';
 import 'package:fitness_planner/data/run_override_repository.dart';
+import 'package:fitness_planner/data/run_repository.dart';
+import 'package:fitness_planner/data/session_repository.dart';
 import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/domain/models/day_override.dart';
 import 'package:fitness_planner/domain/models/mesocycle.dart';
@@ -14,6 +16,7 @@ import 'package:fitness_planner/domain/models/planned_run.dart';
 import 'package:fitness_planner/domain/models/run_override.dart';
 import 'package:fitness_planner/domain/models/run_session.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
+import 'package:fitness_planner/domain/models/workout_session.dart';
 import 'package:fitness_planner/providers/mesocycle_providers.dart';
 import 'package:fitness_planner/providers/reminder_provider.dart';
 import 'package:fitness_planner/providers/workout_providers.dart';
@@ -26,18 +29,24 @@ class MockNotificationService extends Mock implements NotificationService {}
 
 DayOverride? _fallbackOverrideFn(DateTime d) => null;
 PlannedRun? _fallbackPlannedRunFn(DateTime d) => null;
+bool _fallbackWorkoutDoneFn(DateTime d, String workoutId) => false;
+bool _fallbackRunDoneFn(DateTime d) => false;
 
 void main() {
   late FakeMesocycleRepository fakeMesoRepo;
   late FakeOverrideRepository fakeOverrideRepo;
   late FakeRunOverrideRepository fakeRunOverrideRepo;
   late FakeWorkoutRepository fakeWorkoutRepo;
+  late FakeSessionRepository fakeSessionRepo;
+  late FakeRunRepository fakeRunRepo;
   late MockNotificationService mockNotificationService;
   late ProviderContainer container;
 
   setUpAll(() {
     registerFallbackValue(_fallbackOverrideFn);
     registerFallbackValue(_fallbackPlannedRunFn);
+    registerFallbackValue(_fallbackWorkoutDoneFn);
+    registerFallbackValue(_fallbackRunDoneFn);
     registerFallbackValue(<Workout>[]);
     registerFallbackValue(const TimeOfDay(hour: 0, minute: 0));
   });
@@ -47,6 +56,8 @@ void main() {
           meso: any(named: 'meso'),
           overrideForDate: any(named: 'overrideForDate'),
           plannedRunForDate: any(named: 'plannedRunForDate'),
+          workoutDoneOn: any(named: 'workoutDoneOn'),
+          runDoneOn: any(named: 'runDoneOn'),
           workouts: any(named: 'workouts'),
           time: any(named: 'time'),
           enabled: any(named: 'enabled'),
@@ -59,11 +70,15 @@ void main() {
     fakeOverrideRepo = FakeOverrideRepository();
     fakeRunOverrideRepo = FakeRunOverrideRepository();
     fakeWorkoutRepo = FakeWorkoutRepository();
+    fakeSessionRepo = FakeSessionRepository();
+    fakeRunRepo = FakeRunRepository();
     mockNotificationService = MockNotificationService();
     when(() => mockNotificationService.rescheduleAll(
           meso: any(named: 'meso'),
           overrideForDate: any(named: 'overrideForDate'),
           plannedRunForDate: any(named: 'plannedRunForDate'),
+          workoutDoneOn: any(named: 'workoutDoneOn'),
+          runDoneOn: any(named: 'runDoneOn'),
           workouts: any(named: 'workouts'),
           time: any(named: 'time'),
           enabled: any(named: 'enabled'),
@@ -74,6 +89,8 @@ void main() {
       overrideRepositoryProvider.overrideWithValue(fakeOverrideRepo),
       runOverrideRepositoryProvider.overrideWithValue(fakeRunOverrideRepo),
       workoutRepositoryProvider.overrideWithValue(fakeWorkoutRepo),
+      sessionRepositoryProvider.overrideWithValue(fakeSessionRepo),
+      runRepositoryProvider.overrideWithValue(fakeRunRepo),
       notificationServiceProvider.overrideWithValue(mockNotificationService),
     ]);
 
@@ -266,6 +283,97 @@ void main() {
       final dest = fakeRunOverrideRepo.get('m1', DateTime(2026, 1, 7));
       expect(dest?.kind, RunOverrideKind.setRun);
       expect(dest?.plannedRun?.targetDistanceMeters, 5000);
+    });
+  });
+
+  group('rescheduleNotifications done-checks', () {
+    final today = DateTime(2026, 1, 6);
+    final yesterday = DateTime(2026, 1, 5);
+
+    setUp(() async {
+      await container.read(mesocyclesProvider.notifier).save(buildMesocycle(id: 'm1'));
+      await container.read(activeMesoIdProvider.notifier).setActive('m1');
+      clearInteractions(mockNotificationService);
+    });
+
+    // Triggers a reschedule and returns the callbacks handed to rescheduleAll.
+    Future<({bool Function(DateTime, String) workoutDone, bool Function(DateTime) runDone})>
+        capture() async {
+      await container.read(mesocyclesProvider.notifier).reschedule();
+      final result = verify(() => mockNotificationService.rescheduleAll(
+            meso: any(named: 'meso'),
+            overrideForDate: any(named: 'overrideForDate'),
+            plannedRunForDate: any(named: 'plannedRunForDate'),
+            workoutDoneOn: captureAny(named: 'workoutDoneOn'),
+            runDoneOn: captureAny(named: 'runDoneOn'),
+            workouts: any(named: 'workouts'),
+            time: any(named: 'time'),
+            enabled: any(named: 'enabled'),
+          )).captured;
+      return (
+        workoutDone: result[0] as bool Function(DateTime, String),
+        runDone: result[1] as bool Function(DateTime),
+      );
+    }
+
+    test('workoutDoneOn is true for a session of that workout on that day', () async {
+      fakeSessionRepo.store['ws1'] =
+          buildWorkoutSession(id: 'ws1', workoutId: 'w1', startedAt: DateTime(2026, 1, 6, 9));
+
+      final cb = await capture();
+
+      expect(cb.workoutDone(today, 'w1'), isTrue);
+    });
+
+    test('workoutDoneOn is false for a different workout on that day', () async {
+      fakeSessionRepo.store['ws1'] =
+          buildWorkoutSession(id: 'ws1', workoutId: 'w1', startedAt: DateTime(2026, 1, 6, 9));
+
+      final cb = await capture();
+
+      expect(cb.workoutDone(today, 'w2'), isFalse);
+    });
+
+    test('workoutDoneOn is false when the matching session is on another day', () async {
+      fakeSessionRepo.store['ws1'] =
+          buildWorkoutSession(id: 'ws1', workoutId: 'w1', startedAt: DateTime(2026, 1, 6, 9));
+
+      final cb = await capture();
+
+      expect(cb.workoutDone(yesterday, 'w1'), isFalse);
+    });
+
+    test('workoutDoneOn counts a partially saved session (completed: false)', () async {
+      final full = buildWorkoutSession(id: 'ws1', workoutId: 'w1', startedAt: DateTime(2026, 1, 6, 9));
+      fakeSessionRepo.store['ws1'] = WorkoutSession(
+        id: full.id,
+        workoutId: full.workoutId,
+        workoutName: full.workoutName,
+        startedAt: full.startedAt,
+        endedAt: full.endedAt,
+        completed: false,
+        sets: full.sets,
+      );
+
+      final cb = await capture();
+
+      expect(cb.workoutDone(today, 'w1'), isTrue);
+    });
+
+    test('runDoneOn is true when any run started that day', () async {
+      fakeRunRepo.store['r1'] = buildRunSession(id: 'r1', startedAt: DateTime(2026, 1, 6, 7));
+
+      final cb = await capture();
+
+      expect(cb.runDone(today), isTrue);
+    });
+
+    test('runDoneOn is false when the run was on another day', () async {
+      fakeRunRepo.store['r1'] = buildRunSession(id: 'r1', startedAt: DateTime(2026, 1, 6, 7));
+
+      final cb = await capture();
+
+      expect(cb.runDone(yesterday), isFalse);
     });
   });
 }

@@ -36,6 +36,8 @@ class MockNotificationService extends Mock implements NotificationService {}
 
 DayOverride? _fallbackOverrideFn(DateTime d) => null;
 PlannedRun? _fallbackPlannedRunFn(DateTime d) => null;
+bool _fallbackWorkoutDoneFn(DateTime d, String workoutId) => false;
+bool _fallbackRunDoneFn(DateTime d) => false;
 
 /// Every weekday mapped to [workoutId] (or null for a rest template), so the
 /// grid cell under today's date is deterministic regardless of which real
@@ -72,6 +74,8 @@ void main() {
   setUpAll(() {
     registerFallbackValue(_fallbackOverrideFn);
     registerFallbackValue(_fallbackPlannedRunFn);
+    registerFallbackValue(_fallbackWorkoutDoneFn);
+    registerFallbackValue(_fallbackRunDoneFn);
     registerFallbackValue(<Workout>[]);
     registerFallbackValue(const TimeOfDay(hour: 0, minute: 0));
   });
@@ -89,6 +93,8 @@ void main() {
           meso: any(named: 'meso'),
           overrideForDate: any(named: 'overrideForDate'),
           plannedRunForDate: any(named: 'plannedRunForDate'),
+          workoutDoneOn: any(named: 'workoutDoneOn'),
+          runDoneOn: any(named: 'runDoneOn'),
           workouts: any(named: 'workouts'),
           time: any(named: 'time'),
           enabled: any(named: 'enabled'),
