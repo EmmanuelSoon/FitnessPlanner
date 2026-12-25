@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/presentation/create_workout.dart';
+import 'package:fitness_planner/domain/models/exercise.dart';
+import 'package:fitness_planner/domain/models/superset.dart';
+import 'package:fitness_planner/domain/models/workout.dart';
 import 'package:fitness_planner/domain/models/workout_icons.dart';
 
 import '../support/fake_repositories.dart';
@@ -34,6 +37,20 @@ Future<void> _longPressDrag(
   await tester.pumpAndSettle();
 }
 
+Exercise _exercise(String name, int reps) =>
+    Exercise(name: name, reps: reps, sets: 1, restTime: Duration.zero);
+
+/// Finds [value] inside a REPS picker field.
+Finder _repsFieldShowing(String value) => find.descendant(
+      of: find.ancestor(
+        of: find.text('REPS'),
+        matching: find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == '_PickerField',
+        ),
+      ),
+      matching: find.text(value),
+    );
+
 void main() {
   late FakeWorkoutRepository fakeRepo;
 
@@ -41,9 +58,9 @@ void main() {
     fakeRepo = FakeWorkoutRepository();
   });
 
-  Future<void> pumpCreateWorkout(WidgetTester tester) => pumpApp(
+  Future<void> pumpCreateWorkout(WidgetTester tester, {Workout? existingWorkout}) => pumpApp(
         tester,
-        const CreateWorkoutScreen(),
+        CreateWorkoutScreen(existingWorkout: existingWorkout),
         overrides: [workoutRepositoryProvider.overrideWithValue(fakeRepo)],
       );
 
@@ -270,5 +287,42 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Legs'), findsOneWidget);
+  });
+
+  testWidgets('removing the first exercise of a superset leaves the next card showing its own reps', (tester) async {
+    final workout = Workout(
+      id: 'w1',
+      name: 'Push Day',
+      exercises: [
+        Superset(
+          exercises: [_exercise('Exercise A', 5), _exercise('Exercise B', 17)],
+          sets: 3,
+          restAfterSet: const Duration(seconds: 60),
+        ),
+      ],
+    );
+    await pumpCreateWorkout(tester, existingWorkout: workout);
+
+    await tester.tap(find.byIcon(Icons.close_rounded).first);
+    await tester.pumpAndSettle();
+
+    expect(_repsFieldShowing('17'), findsOneWidget);
+  });
+
+  testWidgets('removing the first warm-up exercise leaves the next card showing its own reps', (tester) async {
+    final workout = Workout(
+      id: 'w1',
+      name: 'Push Day',
+      exercises: [],
+      warmup: [_exercise('Warm-up A', 5), _exercise('Warm-up B', 17)],
+    );
+    await pumpCreateWorkout(tester, existingWorkout: workout);
+    await tester.tap(find.byIcon(Icons.expand_more_rounded));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.close_rounded).first);
+    await tester.pumpAndSettle();
+
+    expect(_repsFieldShowing('17'), findsOneWidget);
   });
 }
