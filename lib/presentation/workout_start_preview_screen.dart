@@ -204,10 +204,10 @@ class _WorkoutStartPreviewScreenState
   }
 }
 
-// Mirrors the visual language of create_workout.dart's _ExerciseSlotCard
-// (index pill, superset badge, field grid) — lets you tweak sets, reps,
-// weight, and rest for today's session without renaming/removing exercises
-// or changing timed-hold duration.
+// Mirrors the visual language of ExerciseSlotCard in
+// widgets/create_workout/exercise_slot_card.dart (index pill, superset badge,
+// field grid) — lets you tweak sets, reps, weight, and rest for today's session
+// without renaming/removing exercises or changing timed-hold duration.
 class _PreviewExerciseCard extends StatelessWidget {
   final Superset superset;
   final Exercise exercise;

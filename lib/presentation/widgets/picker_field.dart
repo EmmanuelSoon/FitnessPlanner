@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
 
-// ─── Picker field (tap-to-open, same visual style as _NumField) ───────────
+// ─── Picker field ─────────────────────────────────────────────────────────
+//
+// A box with a label and a value that opens a picker on tap. It returns an
+// Expanded, so it must be a direct child of a Row or Column.
 class PickerField extends StatelessWidget {
   final String label;
   final String value;

@@ -8,7 +8,7 @@ import 'package:fitness_planner/presentation/widgets/number_picker_sheet.dart';
 import 'package:fitness_planner/presentation/widgets/picker_field.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
 
-// ─── Warm-up exercise card (unchanged) ───────────────────────────────────
+// ─── Warm-up exercise card ───────────────────────────────────────────────
 class WarmupExerciseCard extends StatefulWidget {
   final Exercise exercise;
   final int index;

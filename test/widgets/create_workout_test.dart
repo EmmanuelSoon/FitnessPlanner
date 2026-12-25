@@ -436,7 +436,23 @@ void main() {
     await tester.pumpAndSettle();
 
     final saved = await saveFromPreview(tester);
-    expect(saved.exercises.single.exercises.single.timedDuration, const Duration(seconds: 30));
+    final exercise = saved.exercises.single.exercises.single;
+    expect((exercise.timedDuration, exercise.reps), (const Duration(seconds: 30), 0));
+  });
+
+  testWidgets('an exercise switched to reps is saved without a duration', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(groups: [
+        [_timedExercise('Exercise A', const Duration(seconds: 45))],
+      ]),
+    );
+
+    await tester.tap(find.text('⏱ Timed'));
+    await tester.pumpAndSettle();
+
+    final saved = await saveFromPreview(tester);
+    expect(saved.exercises.single.exercises.single.timedDuration, isNull);
   });
 
   testWidgets('the chip on a warm-up card switches it between timed and reps', (tester) async {
@@ -474,6 +490,20 @@ void main() {
 
     final saved = await saveFromPreview(tester);
     expect(saved.warmup.single.timedDuration, isNull);
+  });
+
+  testWidgets('a warm-up card switched to timed is saved with a duration', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(warmup: [_exercise('Warm-up A', 5)]),
+    );
+    await _expandWarmup(tester);
+
+    await tester.tap(find.text('🔢 Reps'));
+    await tester.pumpAndSettle();
+
+    final saved = await saveFromPreview(tester);
+    expect(saved.warmup.single.timedDuration, const Duration(seconds: 30));
   });
 
   testWidgets('adding a warm-up exercise adds a blank timed card that can be named', (tester) async {
