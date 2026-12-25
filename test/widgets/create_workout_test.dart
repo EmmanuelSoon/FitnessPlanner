@@ -303,9 +303,13 @@ void main() {
     );
     await pumpCreateWorkout(tester, existingWorkout: workout);
 
-    await tester.tap(find.byIcon(Icons.close_rounded).first);
+    final removeButton = find.byIcon(Icons.close_rounded).first;
+    await tester.ensureVisible(removeButton);
+    await tester.pumpAndSettle();
+    await tester.tap(removeButton);
     await tester.pumpAndSettle();
 
+    expect(find.text('Exercise A'), findsNothing);
     expect(_repsFieldShowing('17'), findsOneWidget);
   });
 
@@ -320,9 +324,13 @@ void main() {
     await tester.tap(find.byIcon(Icons.expand_more_rounded));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.close_rounded).first);
+    final removeButton = find.byIcon(Icons.close_rounded).first;
+    await tester.ensureVisible(removeButton);
+    await tester.pumpAndSettle();
+    await tester.tap(removeButton);
     await tester.pumpAndSettle();
 
+    expect(find.text('Warm-up A'), findsNothing);
     expect(_repsFieldShowing('17'), findsOneWidget);
   });
 }
