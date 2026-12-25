@@ -558,6 +558,47 @@ void main() {
     expect((saved.id, saved.name), ('w1', 'Pull Day'));
   });
 
+  testWidgets('saving an existing workout without changes keeps all of it', (tester) async {
+    final original = Workout(
+      id: 'w1',
+      name: 'Push Day',
+      icon: 'hiit',
+      exercises: _workout(groups: [
+        [_exercise('Exercise A', 5), _timedExercise('Exercise B', const Duration(seconds: 45))],
+        [_exercise('Exercise C', 12)],
+      ]).exercises,
+      warmup: [_exercise('Warm-up A', 5)],
+    );
+    await pumpCreateWorkout(tester, existingWorkout: original);
+
+    final saved = await saveFromPreview(tester);
+
+    expect(saved.toJson(), original.toJson());
+  });
+
+  testWidgets('the chosen icon is saved', (tester) async {
+    await pumpCreateWorkout(tester, existingWorkout: _workout());
+
+    await tester.tap(find.byIcon(Icons.bolt_rounded));
+    await tester.pumpAndSettle();
+
+    expect((await saveFromPreview(tester)).icon, 'hiit');
+  });
+
+  testWidgets('picking a timed exercise from the library adds a timed card', (tester) async {
+    await pumpCreateWorkout(tester, existingWorkout: _workout());
+
+    await tester.tap(find.text('Add exercise'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Plank');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plank').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('DURATION'), findsOneWidget);
+    expect(find.text('REPS'), findsNothing);
+  });
+
   testWidgets('the preview shows a timed set as a hold', (tester) async {
     await pumpCreateWorkout(
       tester,
