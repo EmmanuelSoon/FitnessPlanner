@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fitness_planner/domain/format.dart';
 import 'package:fitness_planner/domain/models/exercise.dart';
 import 'package:fitness_planner/domain/models/superset.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
@@ -11,6 +12,7 @@ import 'package:fitness_planner/presentation/warmup_screen.dart';
 import 'package:fitness_planner/presentation/workout_session_screen.dart';
 import 'package:fitness_planner/presentation/widgets/app_widgets.dart';
 import 'package:fitness_planner/presentation/widgets/number_picker_sheet.dart';
+import 'package:fitness_planner/presentation/widgets/picker_field.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
 
 // ─── Preview a workout before starting it ─────────────────────────────────
@@ -202,10 +204,10 @@ class _WorkoutStartPreviewScreenState
   }
 }
 
-// Mirrors the visual language of create_workout.dart's _ExerciseSlotCard
-// (index pill, superset badge, field grid) — lets you tweak sets, reps,
-// weight, and rest for today's session without renaming/removing exercises
-// or changing timed-hold duration.
+// Mirrors the visual language of ExerciseSlotCard in
+// widgets/create_workout/exercise_slot_card.dart (index pill, superset badge,
+// field grid) — lets you tweak sets, reps, weight, and rest for today's session
+// without renaming/removing exercises or changing timed-hold duration.
 class _PreviewExerciseCard extends StatelessWidget {
   final Superset superset;
   final Exercise exercise;
@@ -313,7 +315,7 @@ class _PreviewExerciseCard extends StatelessWidget {
           Row(
             children: [
               if (showSets) ...[
-                _TappableField(
+                PickerField(
                   label: 'SETS',
                   value: '${superset.sets}',
                   onTap: () =>
@@ -327,14 +329,14 @@ class _PreviewExerciseCard extends StatelessWidget {
                   value: '${exercise.timedDuration!.inSeconds}s',
                 )
               else
-                _TappableField(
+                PickerField(
                   label: 'REPS',
                   value: '${exercise.reps}',
                   onTap: () =>
                       openRepsPicker(context, exercise.reps, onRepsChanged),
                 ),
               const SizedBox(width: 6),
-              _TappableField(
+              PickerField(
                 label: 'WEIGHT',
                 value: '${fmtWeight(exercise.weight)} kg',
                 onTap: () =>
@@ -342,9 +344,9 @@ class _PreviewExerciseCard extends StatelessWidget {
               ),
               if (showRest) ...[
                 const SizedBox(width: 6),
-                _TappableField(
+                PickerField(
                   label: 'REST',
-                  value: _fmtDuration(superset.restAfterSet),
+                  value: formatClock(superset.restAfterSet.inSeconds),
                   onTap: () => openDurationPicker(
                     context,
                     'REST',
@@ -476,64 +478,4 @@ class _ReadOnlyField extends StatelessWidget {
       ),
     );
   }
-}
-
-class _TappableField extends StatelessWidget {
-  final String label;
-  final String value;
-  final VoidCallback onTap;
-
-  const _TappableField({
-    required this.label,
-    required this.value,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = AppThemeData.of(context).c;
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-          decoration: BoxDecoration(
-            color: c.bg,
-            borderRadius: BorderRadius.circular(kRadius - 6),
-            border: Border.all(color: c.hairlineSoft),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: bodyStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w500,
-                  color: c.inkMute,
-                  letterSpacing: 0.6,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                value,
-                style: displayStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: c.ink,
-                  letterSpacing: -0.3,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-String _fmtDuration(Duration d) {
-  final m = d.inMinutes;
-  final s = d.inSeconds % 60;
-  return '$m:${s.toString().padLeft(2, '0')}';
 }

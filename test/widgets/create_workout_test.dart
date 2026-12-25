@@ -1,8 +1,11 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPicker;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/presentation/create_workout.dart';
+import 'package:fitness_planner/presentation/widgets/create_workout/exercise_slot_card.dart';
+import 'package:fitness_planner/presentation/widgets/picker_field.dart';
 import 'package:fitness_planner/domain/models/exercise.dart';
 import 'package:fitness_planner/domain/models/superset.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
@@ -44,12 +47,58 @@ Exercise _exercise(String name, int reps) =>
 Finder _repsFieldShowing(String value) => find.descendant(
       of: find.ancestor(
         of: find.text('REPS'),
-        matching: find.byWidgetPredicate(
-          (w) => w.runtimeType.toString() == '_PickerField',
-        ),
+        matching: find.byType(PickerField),
       ),
       matching: find.text(value),
     );
+
+Exercise _timedExercise(String name, Duration duration) => Exercise(
+      name: name,
+      reps: 0,
+      sets: 1,
+      restTime: Duration.zero,
+      timedDuration: duration,
+    );
+
+/// A saved workout with one group per entry of [groups].
+Workout _workout({
+  List<List<Exercise>> groups = const [],
+  List<Exercise> warmup = const [],
+}) =>
+    Workout(
+      id: 'w1',
+      name: 'Push Day',
+      exercises: [
+        for (final (i, exercises) in groups.indexed)
+          Superset(
+            id: 's$i',
+            exercises: exercises,
+            sets: 3,
+            restAfterSet: const Duration(seconds: 60),
+          ),
+      ],
+      warmup: warmup,
+    );
+
+Future<void> _expandWarmup(WidgetTester tester) async {
+  await tester.tap(find.byIcon(Icons.expand_more_rounded));
+  await tester.pumpAndSettle();
+}
+
+/// Opens the picker behind [value] and moves its first wheel on by one.
+Future<void> _pickNext(WidgetTester tester, String value) async {
+  await tester.tap(find.text(value));
+  await tester.pumpAndSettle();
+  await tester.drag(find.byType(CupertinoPicker).first, const Offset(0, -44));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Done'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openPreview(WidgetTester tester) async {
+  await tester.tap(find.byIcon(Icons.check_rounded));
+  await tester.pumpAndSettle();
+}
 
 void main() {
   late FakeWorkoutRepository fakeRepo;
@@ -63,6 +112,13 @@ void main() {
         CreateWorkoutScreen(existingWorkout: existingWorkout),
         overrides: [workoutRepositoryProvider.overrideWithValue(fakeRepo)],
       );
+
+  Future<Workout> saveFromPreview(WidgetTester tester) async {
+    await _openPreview(tester);
+    await tester.tap(find.text('Save workout'));
+    await tester.pumpAndSettle();
+    return fakeRepo.store.values.single;
+  }
 
   testWidgets('shows a validation error when saving without a workout name', (tester) async {
     await pumpCreateWorkout(tester);
@@ -183,9 +239,7 @@ void main() {
     await tester.tap(find.text('Group with next').last);
     await tester.pumpAndSettle();
 
-    final cards = find.byWidgetPredicate(
-      (w) => w.runtimeType.toString() == '_ExerciseSlotCard',
-    );
+    final cards = find.byType(ExerciseSlotCard);
     expect(cards, findsNWidgets(3));
 
     // Every exercise row shows REPS and WEIGHT, uniformly, and never SETS/REST.
@@ -208,9 +262,7 @@ void main() {
     await _addExerciseByTyping(tester, 'Exercise A');
 
     final label = tester.getTopLeft(find.text('EXERCISES')).dx;
-    final card = tester.getTopLeft(
-      find.byWidgetPredicate((w) => w.runtimeType.toString() == '_ExerciseSlotCard'),
-    ).dx;
+    final card = tester.getTopLeft(find.byType(ExerciseSlotCard)).dx;
 
     expect(label, card);
   });
@@ -332,5 +384,192 @@ void main() {
 
     expect(find.text('Warm-up A'), findsNothing);
     expect(_repsFieldShowing('17'), findsOneWidget);
+  });
+
+  testWidgets('ungrouping splits a superset into two groups that keep its sets and rest', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(groups: [
+        [_exercise('Exercise A', 5), _exercise('Exercise B', 17)],
+      ]),
+    );
+
+    await tester.tap(find.text('Ungroup'));
+    await tester.pumpAndSettle();
+
+    final saved = await saveFromPreview(tester);
+    expect(
+      saved.exercises.map((s) => (s.exercises.single.name, s.sets, s.restAfterSet.inSeconds)),
+      [('Exercise A', 3, 60), ('Exercise B', 3, 60)],
+    );
+  });
+
+  testWidgets('the chip on an exercise card switches it between reps and timed', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(groups: [
+        [_exercise('Exercise A', 5)],
+      ]),
+    );
+
+    await tester.tap(find.text('🔢 Reps'));
+    await tester.pumpAndSettle();
+    expect(find.text('DURATION'), findsOneWidget);
+    expect(find.text('REPS'), findsNothing);
+    expect(find.text('0:30'), findsOneWidget);
+
+    await tester.tap(find.text('⏱ Timed'));
+    await tester.pumpAndSettle();
+    expect(find.text('DURATION'), findsNothing);
+    expect(find.text('REPS'), findsOneWidget);
+  });
+
+  testWidgets('an exercise switched to timed is saved with a duration', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(groups: [
+        [_exercise('Exercise A', 5)],
+      ]),
+    );
+
+    await tester.tap(find.text('🔢 Reps'));
+    await tester.pumpAndSettle();
+
+    final saved = await saveFromPreview(tester);
+    final exercise = saved.exercises.single.exercises.single;
+    expect((exercise.timedDuration, exercise.reps), (const Duration(seconds: 30), 0));
+  });
+
+  testWidgets('an exercise switched to reps is saved without a duration', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(groups: [
+        [_timedExercise('Exercise A', const Duration(seconds: 45))],
+      ]),
+    );
+
+    await tester.tap(find.text('⏱ Timed'));
+    await tester.pumpAndSettle();
+
+    final saved = await saveFromPreview(tester);
+    expect(saved.exercises.single.exercises.single.timedDuration, isNull);
+  });
+
+  testWidgets('the chip on a warm-up card switches it between timed and reps', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(
+        warmup: [_timedExercise('Warm-up A', const Duration(seconds: 45))],
+      ),
+    );
+    await _expandWarmup(tester);
+    expect(find.text('0:45'), findsOneWidget);
+
+    await tester.tap(find.text('⏱ Timed'));
+    await tester.pumpAndSettle();
+    expect(find.text('REPS'), findsOneWidget);
+    expect(find.text('DURATION'), findsNothing);
+
+    await tester.tap(find.text('🔢 Reps'));
+    await tester.pumpAndSettle();
+    expect(find.text('REPS'), findsNothing);
+    expect(find.text('DURATION'), findsOneWidget);
+  });
+
+  testWidgets('a warm-up card switched to reps is saved without a duration', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(
+        warmup: [_timedExercise('Warm-up A', const Duration(seconds: 45))],
+      ),
+    );
+    await _expandWarmup(tester);
+
+    await tester.tap(find.text('⏱ Timed'));
+    await tester.pumpAndSettle();
+
+    final saved = await saveFromPreview(tester);
+    expect(saved.warmup.single.timedDuration, isNull);
+  });
+
+  testWidgets('a warm-up card switched to timed is saved with a duration', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(warmup: [_exercise('Warm-up A', 5)]),
+    );
+    await _expandWarmup(tester);
+
+    await tester.tap(find.text('🔢 Reps'));
+    await tester.pumpAndSettle();
+
+    final saved = await saveFromPreview(tester);
+    expect(saved.warmup.single.timedDuration, const Duration(seconds: 30));
+  });
+
+  testWidgets('adding a warm-up exercise adds a blank timed card that can be named', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(warmup: [_exercise('Warm-up A', 5)]),
+    );
+    await _expandWarmup(tester);
+
+    await tester.tap(find.text('Add warm-up exercise'));
+    await tester.pumpAndSettle();
+    expect(find.text('0:30'), findsOneWidget);
+
+    await tester.tap(find.text('Exercise name'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Warm-up B');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use "Warm-up B"'));
+    await tester.pumpAndSettle();
+
+    final saved = await saveFromPreview(tester);
+    expect(saved.warmup.map((e) => e.name), ['Warm-up A', 'Warm-up B']);
+  });
+
+  testWidgets('the SETS and REST pickers update the field and the saved group', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(groups: [
+        [_exercise('Exercise A', 5)],
+      ]),
+    );
+
+    await _pickNext(tester, '3');
+    await _pickNext(tester, '1:00');
+    expect(find.text('4'), findsOneWidget);
+    expect(find.text('2:00'), findsOneWidget);
+
+    final group = (await saveFromPreview(tester)).exercises.single;
+    expect((group.sets, group.restAfterSet), (4, const Duration(minutes: 2)));
+  });
+
+  testWidgets('editing an existing workout saves the change under the same id', (tester) async {
+    final original = _workout(groups: [
+      [_exercise('Exercise A', 5)],
+    ]);
+    fakeRepo.store[original.id] = original;
+    await pumpCreateWorkout(tester, existingWorkout: original);
+
+    await tester.enterText(find.byType(TextField).first, 'Pull Day');
+
+    final saved = await saveFromPreview(tester);
+    expect((saved.id, saved.name), ('w1', 'Pull Day'));
+  });
+
+  testWidgets('the preview shows a timed set as a hold', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(groups: [
+        [_timedExercise('Plank', const Duration(seconds: 45))],
+      ]),
+    );
+
+    await _openPreview(tester);
+
+    expect(find.text('3 × 45s hold'), findsOneWidget);
+    expect(find.text('45s'), findsNWidgets(3));
+    expect(find.text(' reps'), findsNothing);
   });
 }
