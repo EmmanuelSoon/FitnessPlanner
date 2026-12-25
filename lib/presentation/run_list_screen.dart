@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fitness_planner/domain/models/run_session.dart';
 import 'package:fitness_planner/providers/run_providers.dart';
-import 'package:fitness_planner/data/run_repository.dart';
 import 'package:fitness_planner/presentation/run_detail_screen.dart';
 import 'package:fitness_planner/presentation/record_run_screen.dart';
 import 'package:fitness_planner/presentation/widgets/app_widgets.dart';
@@ -149,24 +148,8 @@ class _RunListScreenState extends ConsumerState<RunListScreen> {
   Future<void> _syncFromHealthConnect({bool silent = false}) async {
     setState(() => _syncing = true);
     try {
-      // Fetch the last 90 days by default.
-      final since = DateTime.now().subtract(const Duration(days: 90));
-      final imported = await ref
-          .read(healthServiceProvider)
-          .fetchRuns(since: since);
-
-      if (!mounted) return;
-
-      // Persist only runs we haven't seen yet (dedup by id).
-      final repo = ref.read(runRepositoryProvider);
-      final notifier = ref.read(runsProvider.notifier);
-      int added = 0;
-      for (final run in imported) {
-        if (!repo.exists(run.id)) {
-          await notifier.saveRun(run);
-          added++;
-        }
-      }
+      final added =
+          await ref.read(runsProvider.notifier).importFromHealthConnect();
 
       if (!mounted) return;
       // On silent sync (auto-open), skip the "already up to date" snackbar —

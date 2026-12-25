@@ -6,6 +6,14 @@ import 'package:fitness_planner/domain/models/logged_set.dart';
 import 'package:fitness_planner/domain/models/workout_session.dart';
 import 'package:fitness_planner/presentation/session_detail_screen.dart';
 
+import 'package:fitness_planner/data/mesocycle_repository.dart';
+import 'package:fitness_planner/data/override_repository.dart';
+import 'package:fitness_planner/data/run_override_repository.dart';
+import 'package:fitness_planner/data/run_repository.dart';
+import 'package:fitness_planner/data/workout_repository.dart';
+import 'package:fitness_planner/services/notification_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../support/reminder_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/pump_app.dart';
 
@@ -80,6 +88,7 @@ void main() {
   });
 
   testWidgets('delete action confirms then removes the session and pops', (tester) async {
+    SharedPreferences.setMockInitialValues({});
     final session = WorkoutSession(
       id: 'ws1',
       workoutId: 'w1',
@@ -104,6 +113,12 @@ void main() {
       ),
       overrides: [
         sessionRepositoryProvider.overrideWithValue(fakeRepo..store['ws1'] = session),
+        mesocycleRepositoryProvider.overrideWithValue(FakeMesocycleRepository()),
+        overrideRepositoryProvider.overrideWithValue(FakeOverrideRepository()),
+        runOverrideRepositoryProvider.overrideWithValue(FakeRunOverrideRepository()),
+        workoutRepositoryProvider.overrideWithValue(FakeWorkoutRepository()),
+        notificationServiceProvider.overrideWithValue(SilentNotificationService()),
+        runRepositoryProvider.overrideWithValue(FakeRunRepository()),
       ],
     );
     await tester.tap(find.text('open'));

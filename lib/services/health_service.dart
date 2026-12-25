@@ -79,7 +79,11 @@ class HealthService {
   ///
   /// Throws [HealthServiceException] when Health Connect is unavailable or
   /// the request fails — callers should catch and show a user-facing message.
-  Future<List<RunSession>> fetchRuns({required DateTime since}) async {
+  Future<List<RunSession>> fetchRuns({
+    required DateTime since,
+    bool requestPermission = true,
+    bool Function(String runId)? skip,
+  }) async {
     await _ensureConfigured();
 
     // hasPermissions() returns null (→ false) for READ-only on Android Health
@@ -88,9 +92,14 @@ class HealthService {
     // fire requestAuthorization() to surface the dialog when truly needed but
     // proceed regardless of its return value; the data fetch below is the
     // real access test and will throw if permissions are genuinely missing.
-    try {
-      await requestAuthorization();
-    } catch (_) {}
+    //
+    // Pass [requestPermission] false when syncing on app resume: the consent
+    // screen would itself resume the app and start another sync.
+    if (requestPermission) {
+      try {
+        await requestAuthorization();
+      } catch (_) {}
+    }
 
     final now = DateTime.now();
 
@@ -112,47 +121,9 @@ class HealthService {
       final type = (p.value as WorkoutHealthValue).workoutActivityType;
       return type == HealthWorkoutActivityType.RUNNING ||
           type == HealthWorkoutActivityType.RUNNING_TREADMILL;
-    }).toList();
+    }).where((p) => !(skip?.call(_runId(p)) ?? false)).toList();
 
     if (runningPoints.isEmpty) return [];
-
-    // Determine the overall time window so we can fetch HR/steps in one call.
-    final windowStart = runningPoints
-        .map((p) => p.dateFrom)
-        .reduce((a, b) => a.isBefore(b) ? a : b);
-    final windowEnd = runningPoints
-        .map((p) => p.dateTo)
-        .reduce((a, b) => a.isAfter(b) ? a : b);
-
-    // --- Fetch supporting metrics for the full window ---
-    List<HealthDataPoint> hrPoints = [];
-    List<HealthDataPoint> stepPoints = [];
-    List<HealthDataPoint> caloriePoints = [];
-
-    try {
-      final results = await Future.wait([
-        Health().getHealthDataFromTypes(
-          types: [HealthDataType.HEART_RATE],
-          startTime: windowStart,
-          endTime: windowEnd,
-        ),
-        Health().getHealthDataFromTypes(
-          types: [HealthDataType.STEPS],
-          startTime: windowStart,
-          endTime: windowEnd,
-        ),
-        Health().getHealthDataFromTypes(
-          types: [HealthDataType.ACTIVE_ENERGY_BURNED],
-          startTime: windowStart,
-          endTime: windowEnd,
-        ),
-      ]);
-      hrPoints = results[0];
-      stepPoints = results[1];
-      caloriePoints = results[2];
-    } catch (_) {
-      // Supporting metrics are best-effort; continue without them.
-    }
 
     // --- Map each running workout to a RunSession ---
     final sessions = <RunSession>[];
@@ -162,11 +133,30 @@ class HealthService {
       final start = point.dateFrom;
       final end = point.dateTo;
 
-      // Use the platform UUID for dedup; fall back to start+end timestamp.
-      final externalId = point.uuid.isNotEmpty
-          ? point.uuid
-          : '${start.millisecondsSinceEpoch}_${end.millisecondsSinceEpoch}';
-      final runId = 'hc_$externalId';
+      // --- Supporting metrics for this run only ---
+      List<HealthDataPoint> hrPoints = [];
+      List<HealthDataPoint> stepPoints = [];
+      List<HealthDataPoint> caloriePoints = [];
+
+      try {
+        final results = await Future.wait([
+          for (final type in const [
+            HealthDataType.HEART_RATE,
+            HealthDataType.STEPS,
+            HealthDataType.ACTIVE_ENERGY_BURNED,
+          ])
+            Health().getHealthDataFromTypes(
+              types: [type],
+              startTime: start,
+              endTime: end,
+            ),
+        ]);
+        hrPoints = results[0];
+        stepPoints = results[1];
+        caloriePoints = results[2];
+      } catch (_) {
+        // Supporting metrics are best-effort; continue without them.
+      }
 
       // Distance — prefer the workout-level value; fall back to zero.
       // WorkoutHealthValue.totalDistance is in metres on Android Health Connect.
@@ -216,7 +206,7 @@ class HealthService {
       }
 
       sessions.add(RunSession(
-        id: runId,
+        id: _runId(point),
         startedAt: start,
         endedAt: end,
         distanceMeters: distanceMeters,
@@ -228,10 +218,17 @@ class HealthService {
             ? RunType.treadmill
             : RunType.other,
         source: RunSource.healthConnect,
-        externalId: externalId,
+        externalId: _externalId(point),
       ));
     }
 
     return sessions;
   }
+
+  // Use the platform UUID for dedup; fall back to start+end timestamp.
+  String _externalId(HealthDataPoint p) => p.uuid.isNotEmpty
+      ? p.uuid
+      : '${p.dateFrom.millisecondsSinceEpoch}_${p.dateTo.millisecondsSinceEpoch}';
+
+  String _runId(HealthDataPoint p) => 'hc_${_externalId(p)}';
 }

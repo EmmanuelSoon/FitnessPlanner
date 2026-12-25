@@ -4,6 +4,14 @@ import 'package:fitness_planner/data/run_repository.dart';
 import 'package:fitness_planner/domain/models/run_session.dart';
 import 'package:fitness_planner/presentation/run_detail_screen.dart';
 
+import 'package:fitness_planner/data/mesocycle_repository.dart';
+import 'package:fitness_planner/data/override_repository.dart';
+import 'package:fitness_planner/data/run_override_repository.dart';
+import 'package:fitness_planner/data/session_repository.dart';
+import 'package:fitness_planner/data/workout_repository.dart';
+import 'package:fitness_planner/services/notification_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../support/reminder_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
@@ -18,7 +26,15 @@ void main() {
   Future<void> pumpDetail(WidgetTester tester, RunSession run) => pumpApp(
         tester,
         RunDetailScreen(run: run),
-        overrides: [runRepositoryProvider.overrideWithValue(fakeRunRepo)],
+        overrides: [
+          runRepositoryProvider.overrideWithValue(fakeRunRepo),
+          sessionRepositoryProvider.overrideWithValue(FakeSessionRepository()),
+          mesocycleRepositoryProvider.overrideWithValue(FakeMesocycleRepository()),
+          overrideRepositoryProvider.overrideWithValue(FakeOverrideRepository()),
+          runOverrideRepositoryProvider.overrideWithValue(FakeRunOverrideRepository()),
+          workoutRepositoryProvider.overrideWithValue(FakeWorkoutRepository()),
+          notificationServiceProvider.overrideWithValue(SilentNotificationService()),
+        ],
       );
 
   testWidgets('shows distance, pace, duration and manual source badge', (tester) async {
@@ -56,6 +72,7 @@ void main() {
   });
 
   testWidgets('deleting the run removes it and pops back', (tester) async {
+    SharedPreferences.setMockInitialValues({});
     final run = buildRunSession(id: 'r1');
     fakeRunRepo.store['r1'] = run;
 

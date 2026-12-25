@@ -44,11 +44,22 @@ final notificationServiceProvider = Provider<NotificationService>((ref) {
   );
 }
 
-class NotificationService {
-  NotificationService._();
-  static final instance = NotificationService._();
+// Exact alarms arrive on time; inexact ones can be held back for hours while
+// the phone is idle. Falls back to inexact so reminders never stop altogether.
+AndroidScheduleMode scheduleModeFor(bool? canScheduleExact) =>
+    canScheduleExact == true
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle;
 
-  final _plugin = FlutterLocalNotificationsPlugin();
+class NotificationService {
+  NotificationService._(this._plugin);
+  static final instance =
+      NotificationService._(FlutterLocalNotificationsPlugin());
+
+  @visibleForTesting
+  NotificationService.withPlugin(this._plugin);
+
+  final FlutterLocalNotificationsPlugin _plugin;
   bool _initialized = false;
 
   Future<void> init() async {
@@ -86,9 +97,13 @@ class NotificationService {
     return await android?.requestNotificationsPermission() ?? false;
   }
 
+  // One ID per calendar day, so an ID always refers to the same day.
+  static int _idFor(DateTime day) =>
+      day.year * 10000 + day.month * 100 + day.day;
+
   // Cancels all pending notifications and re-schedules the next [horizonDays]
   // days that have a workout assigned. Notifications fire at [time] on each
-  // day. Uses inexact scheduling (no exact-alarm permission required).
+  // day, exactly on time where the OS allows it.
   Future<void> rescheduleAll({
     required Mesocycle? meso,
     required DayOverride? Function(DateTime) overrideForDate,
@@ -102,8 +117,17 @@ class NotificationService {
     required bool enabled,
     int horizonDays = 21,
   }) async {
-    await _plugin.cancelAll();
-    if (!enabled || meso == null) return;
+    if (!enabled || meso == null) {
+      await _plugin.cancelAll();
+      return;
+    }
+    // Leaves reminders already shown in the notification tray.
+    await _plugin.cancelAllPendingNotifications();
+
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    final scheduleMode =
+        scheduleModeFor(await android?.canScheduleExactNotifications());
 
     final workoutMap = {for (final w in workouts) w.id: w};
     final now = tz.TZDateTime.now(tz.local);
@@ -122,7 +146,11 @@ class NotificationService {
         workoutDone: workoutId != null && workoutDoneOn(day, workoutId),
         runDone: plannedRun != null && runDoneOn(day),
       );
-      if (reminder == null) continue;
+      if (reminder == null) {
+        // Nothing left to do today, so dismiss a reminder already shown.
+        if (i == 0) await _plugin.cancel(id: _idFor(day));
+        continue;
+      }
 
       final scheduledDate = tz.TZDateTime(
         tz.local,
@@ -135,7 +163,7 @@ class NotificationService {
       if (scheduledDate.isBefore(now)) continue;
 
       await _plugin.zonedSchedule(
-        id: i,
+        id: _idFor(day),
         title: reminder.title,
         body: reminder.body,
         scheduledDate: scheduledDate,
@@ -148,7 +176,7 @@ class NotificationService {
             priority: Priority.high,
           ),
         ),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        androidScheduleMode: scheduleMode,
       );
     }
   }

@@ -13,6 +13,13 @@ import 'package:fitness_planner/presentation/insights_screen.dart';
 import 'package:fitness_planner/presentation/lift_detail_screen.dart';
 import 'package:fitness_planner/providers/run_providers.dart';
 
+import 'package:fitness_planner/data/mesocycle_repository.dart';
+import 'package:fitness_planner/data/override_repository.dart';
+import 'package:fitness_planner/data/run_override_repository.dart';
+import 'package:fitness_planner/data/workout_repository.dart';
+import 'package:fitness_planner/services/notification_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../support/reminder_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
@@ -638,10 +645,16 @@ void main() {
       runType: RunType.tempo,
     );
 
+    SharedPreferences.setMockInitialValues({});
     final container = ProviderContainer(
       overrides: [
         sessionRepositoryProvider.overrideWithValue(fakeRepo),
         runRepositoryProvider.overrideWithValue(fakeRunRepo),
+        mesocycleRepositoryProvider.overrideWithValue(FakeMesocycleRepository()),
+        overrideRepositoryProvider.overrideWithValue(FakeOverrideRepository()),
+        runOverrideRepositoryProvider.overrideWithValue(FakeRunOverrideRepository()),
+        workoutRepositoryProvider.overrideWithValue(FakeWorkoutRepository()),
+        notificationServiceProvider.overrideWithValue(SilentNotificationService()),
       ],
     );
     addTearDown(container.dispose);

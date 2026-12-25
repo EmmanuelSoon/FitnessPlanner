@@ -19,7 +19,7 @@ import 'domain/models/run_override.dart';
 import 'domain/models/run_session.dart';
 import 'presentation/home_shell.dart';
 import 'providers/theme_provider.dart';
-import 'providers/mesocycle_providers.dart';
+import 'providers/run_providers.dart';
 import 'services/notification_service.dart';
 import 'theme/app_theme.dart';
 
@@ -74,7 +74,7 @@ class _FitnessPlannerAppState extends ConsumerState<FitnessPlannerApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      ref.read(mesocyclesProvider.notifier).reschedule();
+      ref.read(runsProvider.notifier).syncOnResume();
     }
   }
 

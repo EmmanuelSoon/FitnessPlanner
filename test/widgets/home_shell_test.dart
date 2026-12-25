@@ -11,6 +11,7 @@ import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/presentation/home_shell.dart';
 import 'package:fitness_planner/services/health_service.dart';
 
+import 'package:shared_preferences/shared_preferences.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
@@ -31,6 +32,7 @@ void main() {
   });
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     fakeWorkoutRepo = FakeWorkoutRepository();
     fakeMesoRepo = FakeMesocycleRepository();
     fakeOverrideRepo = FakeOverrideRepository();
@@ -38,7 +40,11 @@ void main() {
     fakeRunRepo = FakeRunRepository();
     fakeSessionRepo = FakeSessionRepository();
     mockHealthService = MockHealthService();
-    when(() => mockHealthService.fetchRuns(since: any(named: 'since')))
+    when(() => mockHealthService.fetchRuns(
+          since: any(named: 'since'),
+          requestPermission: any(named: 'requestPermission'),
+          skip: any(named: 'skip'),
+        ))
         .thenAnswer((_) async => []);
   });
 

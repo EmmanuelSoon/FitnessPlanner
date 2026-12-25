@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/mesocycle_repository.dart';
@@ -99,8 +101,7 @@ class MesocyclesNotifier extends AsyncNotifier<List<Mesocycle>> {
   // top-level rescheduleNotifications directly since Ref ≠ WidgetRef).
   Future<void> reschedule() => _reschedule();
 
-  Future<void> _reschedule() =>
-      rescheduleNotifications(ref, state.asData?.value ?? []);
+  Future<void> _reschedule() => rescheduleNotifications(ref);
 }
 
 final mesocyclesProvider =
@@ -179,8 +180,7 @@ class OverridesNotifier extends AsyncNotifier<List<DayOverride>> {
     await _reschedule();
   }
 
-  Future<void> _reschedule() =>
-      rescheduleNotifications(ref, ref.read(mesocyclesProvider).asData?.value ?? []);
+  Future<void> _reschedule() => rescheduleNotifications(ref);
 }
 
 final overridesProvider =
@@ -258,56 +258,87 @@ class RunOverridesNotifier extends AsyncNotifier<List<RunOverride>> {
     await _reschedule();
   }
 
-  Future<void> _reschedule() =>
-      rescheduleNotifications(ref, ref.read(mesocyclesProvider).asData?.value ?? []);
+  Future<void> _reschedule() => rescheduleNotifications(ref);
 }
 
 final runOverridesProvider =
     AsyncNotifierProvider<RunOverridesNotifier, List<RunOverride>>(RunOverridesNotifier.new);
 
-// ─── Reminder reschedule helper (called from AsyncNotifier.ref only) ──
+// ─── Reminder rescheduling ────────────────────────────────────────────
 
-Future<void> rescheduleNotifications(Ref ref, List<Mesocycle> mesoList) async {
-  final reminderState = ref.read(reminderProvider).asData?.value;
-  if (reminderState == null) return;
+Future<void> rescheduleNotifications(Ref ref) =>
+    ref.read(reminderSchedulerProvider).reschedule();
 
-  final activeId = ref.read(activeMesoIdProvider).asData?.value;
-  Mesocycle? meso;
-  if (activeId != null) {
-    try {
-      meso = mesoList.firstWhere((m) => m.id == activeId);
-    } catch (_) {}
+final reminderSchedulerProvider =
+    Provider<ReminderScheduler>(ReminderScheduler.new);
+
+// Runs reschedules one at a time. Each one cancels every reminder and then
+// adds them back, so an older call still running could otherwise restore a
+// reminder that a newer call had just dropped.
+class ReminderScheduler {
+  ReminderScheduler(this._ref);
+
+  final Ref _ref;
+  Future<void>? _previous;
+
+  Future<void> reschedule() {
+    final next = _previous?.then((_) => _reschedule()) ?? _reschedule();
+    // A failure is reported to its own caller but mustn't block later calls.
+    _previous = next.then((_) {}, onError: (_) {});
+    return next;
   }
-  final overrideRepo = ref.read(overrideRepositoryProvider);
-  final runOverrideRepo = ref.read(runOverrideRepositoryProvider);
-  final workouts = ref.read(workoutsProvider).asData?.value ?? [];
 
-  // Logged training by local calendar day, so a reminder for something already
-  // done today can be skipped. Read straight from the repositories (like the
-  // override repos above) so the data is fresh even right after a save.
-  final sessions = ref.read(sessionRepositoryProvider).getAll();
-  final runs = ref.read(runRepositoryProvider).getAll();
+  // The current value if it's up to date, otherwise waits for it to load.
+  FutureOr<T> _loaded<T>(AsyncValue<T> current, Future<T> Function() load) =>
+      current.hasValue && !current.isLoading ? current.requireValue : load();
 
-  final activeMeso = meso;
-  await ref.read(notificationServiceProvider).rescheduleAll(
-    meso: activeMeso,
-    overrideForDate: (date) =>
-        activeMeso != null ? overrideRepo.get(activeMeso.id, date) : null,
-    plannedRunForDate: (date) => activeMeso != null
-        ? plannedRunForDate(
-            activeMeso, runOverrideRepo.get(activeMeso.id, date), date)
-        : null,
-    // Any saved session counts (even one ended early), but it must be the
-    // scheduled workout; a different workout leaves the reminder in place.
-    workoutDoneOn: (date, workoutId) => sessions.any((s) =>
-        s.workoutId == workoutId &&
-        normalizeDate(s.startedAt) == normalizeDate(date)),
-    // Any run counts toward the planned run: imported runs don't reliably
-    // carry the planned run type, so matching on type would miss real runs.
-    runDoneOn: (date) =>
-        runs.any((r) => normalizeDate(r.startedAt) == normalizeDate(date)),
-    workouts: workouts,
-    time: reminderState.time,
-    enabled: reminderState.enabled,
-  );
+  Future<void> _reschedule() async {
+    // Wait for each of these to load: nothing else may have asked for them
+    // yet, e.g. when a run is imported right after launch.
+    final reminderState = await _loaded(
+        _ref.read(reminderProvider), () => _ref.read(reminderProvider.future));
+    final activeId = await _loaded(_ref.read(activeMesoIdProvider),
+        () => _ref.read(activeMesoIdProvider.future));
+    final mesoList = await _loaded(_ref.read(mesocyclesProvider),
+        () => _ref.read(mesocyclesProvider.future));
+    final workouts = await _loaded(
+        _ref.read(workoutsProvider), () => _ref.read(workoutsProvider.future));
+  Mesocycle? meso;
+    if (activeId != null) {
+      try {
+        meso = mesoList.firstWhere((m) => m.id == activeId);
+      } catch (_) {}
+    }
+    final overrideRepo = _ref.read(overrideRepositoryProvider);
+    final runOverrideRepo = _ref.read(runOverrideRepositoryProvider);
+
+    // Logged training by local calendar day, so a reminder for something already
+    // done today can be skipped. Read straight from the repositories (like the
+    // override repos above) so the data is fresh even right after a save.
+    final sessions = _ref.read(sessionRepositoryProvider).getAll();
+    final runs = _ref.read(runRepositoryProvider).getAll();
+
+    final activeMeso = meso;
+    await _ref.read(notificationServiceProvider).rescheduleAll(
+      meso: activeMeso,
+      overrideForDate: (date) =>
+          activeMeso != null ? overrideRepo.get(activeMeso.id, date) : null,
+      plannedRunForDate: (date) => activeMeso != null
+          ? plannedRunForDate(
+              activeMeso, runOverrideRepo.get(activeMeso.id, date), date)
+          : null,
+      // Any saved session counts (even one ended early), but it must be the
+      // scheduled workout; a different workout leaves the reminder in place.
+      workoutDoneOn: (date, workoutId) => sessions.any((s) =>
+          s.workoutId == workoutId &&
+          normalizeDate(s.startedAt) == normalizeDate(date)),
+      // Any run counts toward the planned run: imported runs don't reliably
+      // carry the planned run type, so matching on type would miss real runs.
+      runDoneOn: (date) =>
+          runs.any((r) => normalizeDate(r.startedAt) == normalizeDate(date)),
+      workouts: workouts,
+      time: reminderState.time,
+      enabled: reminderState.enabled,
+    );
+  }
 }
