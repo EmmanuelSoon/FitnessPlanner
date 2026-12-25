@@ -263,7 +263,10 @@ class _CreateWorkoutScreenState extends State<CreateWorkoutScreen> {
 
           children.add(
             _ExerciseSlotCard(
-              key: ValueKey('${superset.id}-$ei'),
+              // Keyed by exercise, not position: the card copies its values into
+              // State, so a position key would show a removed exercise's values
+              // on the next card.
+              key: ObjectKey(superset.exercises[ei]),
               superset: superset,
               exercise: superset.exercises[ei],
               displayIndex: startIndex + ei + 1,
@@ -463,6 +466,7 @@ class _CreateWorkoutScreenState extends State<CreateWorkoutScreen> {
                                 final i = entry.key;
                                 final ex = entry.value;
                                 return Padding(
+                                  key: ObjectKey(ex),
                                   padding: const EdgeInsets.only(bottom: 10),
                                   child: WarmupExerciseCard(
                                     exercise: ex,
