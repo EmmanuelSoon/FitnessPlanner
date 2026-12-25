@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/presentation/create_workout.dart';
 import 'package:fitness_planner/presentation/widgets/create_workout/exercise_slot_card.dart';
+import 'package:fitness_planner/presentation/widgets/create_workout/icon_swatch.dart';
+import 'package:fitness_planner/presentation/widgets/create_workout/superset_rows.dart';
 import 'package:fitness_planner/presentation/widgets/picker_field.dart';
 import 'package:fitness_planner/domain/models/exercise.dart';
 import 'package:fitness_planner/domain/models/superset.dart';
@@ -49,6 +51,12 @@ Finder _repsFieldShowing(String value) => find.descendant(
         of: find.text('REPS'),
         matching: find.byType(PickerField),
       ),
+      matching: find.text(value),
+    );
+
+/// Finds the total [value] in the same row as the section title [title].
+Finder _sectionTotal(String title, String value) => find.descendant(
+      of: find.ancestor(of: find.text(title), matching: find.byType(Row)),
       matching: find.text(value),
     );
 
@@ -363,6 +371,7 @@ void main() {
 
     expect(find.text('Exercise A'), findsNothing);
     expect(_repsFieldShowing('17'), findsOneWidget);
+    expect(_sectionTotal('EXERCISES', '1'), findsOneWidget);
   });
 
   testWidgets('removing the first warm-up exercise leaves the next card showing its own reps', (tester) async {
@@ -396,6 +405,8 @@ void main() {
 
     await tester.tap(find.text('Ungroup'));
     await tester.pumpAndSettle();
+    expect(find.byType(SupersetFieldsRow), findsNWidgets(2));
+    expect(find.text('Ungroup'), findsNothing);
 
     final saved = await saveFromPreview(tester);
     expect(
@@ -528,6 +539,41 @@ void main() {
     expect(saved.warmup.map((e) => e.name), ['Warm-up A', 'Warm-up B']);
   });
 
+  testWidgets('the warm-up total follows adding and removing an exercise', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(warmup: [_exercise('Warm-up A', 5)]),
+    );
+    await _expandWarmup(tester);
+    expect(_sectionTotal('WARM-UP', '1'), findsOneWidget);
+
+    await tester.tap(find.text('Add warm-up exercise'));
+    await tester.pumpAndSettle();
+    expect(_sectionTotal('WARM-UP', '2'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.close_rounded).first);
+    await tester.pumpAndSettle();
+    expect(_sectionTotal('WARM-UP', '1'), findsOneWidget);
+  });
+
+  testWidgets('tapping the warm-up header again closes the list', (tester) async {
+    await pumpCreateWorkout(
+      tester,
+      existingWorkout: _workout(warmup: [_exercise('Warm-up A', 5)]),
+    );
+    expect(find.text('Warm-up A'), findsNothing);
+
+    await tester.tap(find.text('WARM-UP'));
+    await tester.pumpAndSettle();
+    expect(find.text('Warm-up A'), findsOneWidget);
+    expect(find.byIcon(Icons.expand_less_rounded), findsOneWidget);
+
+    await tester.tap(find.text('WARM-UP'));
+    await tester.pumpAndSettle();
+    expect(find.text('Warm-up A'), findsNothing);
+    expect(find.byIcon(Icons.expand_more_rounded), findsOneWidget);
+  });
+
   testWidgets('the SETS and REST pickers update the field and the saved group', (tester) async {
     await pumpCreateWorkout(
       tester,
@@ -576,11 +622,15 @@ void main() {
     expect(saved.toJson(), original.toJson());
   });
 
-  testWidgets('the chosen icon is saved', (tester) async {
+  testWidgets('the chosen icon is highlighted and saved', (tester) async {
     await pumpCreateWorkout(tester, existingWorkout: _workout());
 
     await tester.tap(find.byIcon(Icons.bolt_rounded));
     await tester.pumpAndSettle();
+    final selected = tester
+        .widgetList<IconSwatch>(find.byType(IconSwatch))
+        .where((swatch) => swatch.selected);
+    expect(selected.map((swatch) => swatch.icon), [Icons.bolt_rounded]);
 
     expect((await saveFromPreview(tester)).icon, 'hiit');
   });

@@ -128,10 +128,19 @@ void main() {
     });
 
     test('adds a timed exercise with 30 seconds and no reps', () {
-      final draft = WorkoutDraft.from(null)..addExercise(name: 'Plank', isTimed: true);
+      final draft = WorkoutDraft.from(null)
+        ..addExercise(name: 'Plank', isTimed: true, category: 'Core');
 
-      final exercise = draft.exercises.single.exercises.single;
-      expect((exercise.reps, exercise.timedDuration), (0, const Duration(seconds: 30)));
+      final group = draft.exercises.single;
+      expect((group.sets, group.restAfterSet), (3, const Duration(seconds: 60)));
+      expect(group.exercises.single.toJson(), Exercise(
+        name: 'Plank',
+        reps: 0,
+        sets: 1,
+        restTime: Duration.zero,
+        timedDuration: const Duration(seconds: 30),
+        category: 'Core',
+      ).toJson());
     });
   });
 
@@ -230,12 +239,15 @@ void main() {
 
       draft.addWarmup();
 
-      final added = draft.warmup.last;
+      expect(draft.warmup.length, 2);
       expect(draft.warmup.first, same(first));
-      expect(
-        (draft.warmup.length, added.name, added.reps, added.sets, added.timedDuration),
-        (2, '', 0, 1, const Duration(seconds: 30)),
-      );
+      expect(draft.warmup.last.toJson(), Exercise(
+        name: '',
+        reps: 0,
+        sets: 1,
+        restTime: Duration.zero,
+        timedDuration: const Duration(seconds: 30),
+      ).toJson());
     });
 
     test('removeWarmup removes the exercise at the index', () {

@@ -5,8 +5,10 @@ import 'package:fitness_planner/domain/models/workout.dart';
 
 /// The workout being created or edited, before it is saved.
 ///
-/// The exercise cards edit the [Exercise] and [Superset] objects in here
-/// directly and are keyed by them, so no operation may replace one with a copy.
+/// The screen edits the [Exercise] and [Superset] objects in here directly.
+/// Exercise cards are keyed by their [Exercise] object, so no operation may
+/// replace one with a copy. Groups are keyed by [Superset.id], so a group's id
+/// must stay the same and be unique.
 class WorkoutDraft {
   final String? _existingId;
   String name;
