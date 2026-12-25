@@ -3,16 +3,25 @@ import 'dart:async';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show Icons;
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:fitness_planner/data/mesocycle_repository.dart';
+import 'package:fitness_planner/data/override_repository.dart';
+import 'package:fitness_planner/data/run_override_repository.dart';
+import 'package:fitness_planner/data/run_repository.dart';
 import 'package:fitness_planner/data/session_repository.dart';
+import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/domain/models/exercise.dart';
 import 'package:fitness_planner/domain/models/superset.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
 import 'package:fitness_planner/domain/models/workout_session.dart';
+import 'package:fitness_planner/presentation/workout_complete_screen.dart';
 import 'package:fitness_planner/presentation/workout_session_screen.dart';
+import 'package:fitness_planner/services/notification_service.dart';
 
 import '../support/fake_repositories.dart';
 import '../support/pump_app.dart';
+import '../support/reminder_fakes.dart';
 
 /// A single exercise, 2 sets, 45s rest between them — big enough to exercise
 /// rest/pause/skip without a giant test.
@@ -109,13 +118,24 @@ void main() {
   late FakeSessionRepository fakeSessionRepo;
 
   setUp(() {
+    // Saving a session also reschedules reminders, which reads these. Without
+    // them the save never finishes.
+    SharedPreferences.setMockInitialValues({});
     fakeSessionRepo = FakeSessionRepository();
   });
 
   Future<void> pumpSession(WidgetTester tester, Workout workout) => pumpApp(
         tester,
         WorkoutSessionScreen(workout: workout),
-        overrides: [sessionRepositoryProvider.overrideWithValue(fakeSessionRepo)],
+        overrides: [
+          sessionRepositoryProvider.overrideWithValue(fakeSessionRepo),
+          mesocycleRepositoryProvider.overrideWithValue(FakeMesocycleRepository()),
+          overrideRepositoryProvider.overrideWithValue(FakeOverrideRepository()),
+          runOverrideRepositoryProvider.overrideWithValue(FakeRunOverrideRepository()),
+          runRepositoryProvider.overrideWithValue(FakeRunRepository()),
+          workoutRepositoryProvider.overrideWithValue(FakeWorkoutRepository()),
+          notificationServiceProvider.overrideWithValue(SilentNotificationService()),
+        ],
       );
 
   Future<void> skipCountdown(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
@@ -279,7 +299,7 @@ void main() {
 
       await tester.tap(find.text('Set complete'));
       await tester.pump();
-      await tester.tap(find.text('Set complete'));
+      await tester.tap(find.text('Set complete'), warnIfMissed: false);
       await tester.pump();
       repo.gate!.complete();
       await tester.pumpAndSettle();
@@ -342,10 +362,9 @@ void main() {
       await skipCountdown(tester);
       await tester.tap(find.text('Set complete'));
       await tester.pump();
-      expect(find.text('Could not save workout. Please try again.'), findsOneWidget);
 
       repo.failBeforeStoring = false;
-      await tester.tap(find.text('Set complete'));
+      await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
 
       expect(repo.store.values.map((s) => s.sets.length), [1]);
@@ -359,7 +378,7 @@ void main() {
       await tester.pump();
 
       repo.failAfterStoring = false;
-      await tester.tap(find.text('Set complete'));
+      await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
 
       expect(repo.attempts.map((s) => s.id).toSet(), hasLength(1));
@@ -382,6 +401,91 @@ void main() {
 
       expect(before, '0:45');
       expect(_timerLabel(tester), '0:42');
+    });
+
+    testWidgets('closing after a failed final save still saves the whole workout as complete', (tester) async {
+      repo.failBeforeStoring = true;
+      await pumpSession(tester, _twoSetWorkout(restTime: Duration.zero));
+      await skipCountdown(tester);
+      await tester.tap(find.text('Set complete'));
+      await tester.pump();
+      await tester.tap(find.text('Set complete'));
+      await tester.pump();
+
+      repo.failBeforeStoring = false;
+      await _openExitSheet(tester);
+      await tester.tap(find.textContaining(RegExp('^Save (progress|workout)\$')));
+      await tester.pumpAndSettle();
+
+      final saved = repo.store.values.single;
+      expect((saved.completed, saved.sets.length), (true, 2));
+    });
+
+    testWidgets('closing after a failed final save of a one-set workout offers to save', (tester) async {
+      repo.failBeforeStoring = true;
+      await pumpSession(tester, _oneSetWorkout());
+      await skipCountdown(tester);
+      await tester.tap(find.text('Set complete'));
+      await tester.pump();
+
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Exit workout?'), findsOneWidget);
+    });
+
+    testWidgets('the reps picker cannot be opened while the session is being saved', (tester) async {
+      repo.gate = Completer<void>();
+      await pumpSession(tester, _oneSetWorkout());
+      await skipCountdown(tester);
+      await tester.tap(find.text('Set complete'));
+      await tester.pump();
+
+      await tester.tap(find.text('10'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(CupertinoPicker), findsNothing);
+
+      repo.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(WorkoutCompleteScreen), findsOneWidget);
+    });
+
+    testWidgets('a skipped final hold stays skipped when its failed save is retried', (tester) async {
+      repo.failBeforeStoring = true;
+      await pumpSession(tester, _squatThenHoldWorkout());
+      await skipCountdown(tester);
+      await tester.tap(find.text('Set complete'));
+      await tester.pump();
+      await tester.tap(find.text('Skip'));
+      await tester.pump();
+      expect(find.text('Set complete'), findsNothing);
+
+      repo.failBeforeStoring = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(repo.store.values.single.sets.last.skipped, isTrue);
+    });
+
+    testWidgets('the failed-save message does not carry over to the next screen', (tester) async {
+      repo.failBeforeStoring = true;
+      await pumpSession(tester, _twoSetWorkout(restTime: const Duration(seconds: 2)));
+      await skipCountdown(tester);
+      await tester.tap(find.text('Set complete'));
+      await tester.pump();
+      await _openExitSheet(tester);
+      await tester.tap(find.text('Save progress'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('Could not save workout'), findsOneWidget);
+
+      repo.failBeforeStoring = false;
+      await tester.pump(const Duration(seconds: 2)); // The rest ends.
+      await tester.tap(find.text('Set complete'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.byType(WorkoutCompleteScreen), findsOneWidget);
+      expect(find.textContaining('Could not save workout'), findsNothing);
     });
   });
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fitness_planner/data/session_repository.dart';
 import 'package:fitness_planner/domain/models/workout_session.dart';
@@ -15,7 +16,12 @@ class SessionsNotifier extends AsyncNotifier<List<WorkoutSession>> {
     await ref.read(sessionRepositoryProvider).save(session);
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    // The session is stored by now, so a reminder error isn't a failed save.
+    try {
+      await _reschedule();
+    } catch (e) {
+      debugPrint('Rescheduling reminders after a save failed: $e');
+    }
   }
 
   Future<void> deleteSession(String id) async {

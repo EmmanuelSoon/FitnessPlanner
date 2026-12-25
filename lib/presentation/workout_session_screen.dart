@@ -67,6 +67,10 @@ class _WorkoutSessionScreenState
   // Shared by every save attempt: a retry overwrites instead of duplicating.
   String? _sessionId;
 
+  // The finished workout when its save failed. Retries save this same session,
+  // so no set is lost or logged again.
+  WorkoutSession? _unsavedSession;
+
   @override
   void initState() {
     super.initState();
@@ -328,13 +332,15 @@ class _WorkoutSessionScreenState
   /// Returns false if the save failed and the user is still on this screen.
   Future<bool> _finishWorkout({required bool completed}) async {
     if (_isFinishing) return true;
-    _isFinishing = true;
+    setState(() => _isFinishing = true);
+    // Clear an earlier failure message so it can't show on the next screen.
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
     _restTimer?.cancel();
     _holdTimer?.cancel();
     _elapsedTimer?.cancel();
     _countdownTimer?.cancel();
     WakelockPlus.disable();
-    final session = WorkoutSession(
+    final session = _unsavedSession ?? WorkoutSession(
       id: _sessionId ??= DateTime.now().millisecondsSinceEpoch.toString(),
       workoutId: widget.workout.id,
       workoutName: widget.workout.name,
@@ -350,9 +356,9 @@ class _WorkoutSessionScreenState
       if (!mounted) return false;
       setState(() {
         _isFinishing = false;
-        // The retry logs the last set again.
-        if (completed) _logged.removeLast();
+        if (completed) _unsavedSession = session;
       });
+      if (completed) return false; // _buildUnsavedView offers the retry.
       _startElapsedTimer();
       WakelockPlus.enable();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -407,11 +413,13 @@ class _WorkoutSessionScreenState
     _holdTimer?.cancel();
     final choice = await _showExitDialog();
     if (choice == 'save') {
-      final saved = await _finishWorkout(completed: false);
+      final saved = await _finishWorkout(completed: _unsavedSession != null);
       if (!saved) _resumeActiveTimer();
     } else if (choice == 'discard') {
       WakelockPlus.disable();
-      if (mounted) Navigator.of(context).pop();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).removeCurrentSnackBar();
+      Navigator.of(context).pop();
     } else {
       _resumeActiveTimer();
     }
@@ -420,6 +428,7 @@ class _WorkoutSessionScreenState
   Future<String?> _showExitDialog() async {
     final theme = AppThemeData.of(context);
     final c = theme.c;
+    final isFinished = _unsavedSession != null;
     return showModalBottomSheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -453,7 +462,10 @@ class _WorkoutSessionScreenState
                     color: c.ink,
                     letterSpacing: -0.3)),
             const SizedBox(height: 10),
-            Text('Save your partial progress to history?',
+            Text(
+                isFinished
+                    ? 'Save your finished workout to history?'
+                    : 'Save your partial progress to history?',
                 style: bodyStyle(
                     fontSize: 14, color: c.inkDim, height: 1.5)),
             const SizedBox(height: 20),
@@ -468,7 +480,7 @@ class _WorkoutSessionScreenState
                 const SizedBox(width: 10),
                 Expanded(
                     child: AppButton(
-                        label: 'Save progress',
+                        label: isFinished ? 'Save workout' : 'Save progress',
                         onPressed: () =>
                             Navigator.pop(ctx, 'save'))),
               ],
@@ -492,15 +504,80 @@ class _WorkoutSessionScreenState
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _handleBackPressed();
       },
-      child: _sequence.isEmpty
-          ? _buildEmptyState()
-          : (_isCountingDown
-              ? _buildCountdownView()
-              : (_isResting
-                  ? _buildRestView()
-                  : (_isHolding
-                      ? _buildHoldView()
-                      : _buildExerciseView()))),
+      // No input while saving: a picker opened then would be closed in place of
+      // this screen once the save is done.
+      child: AbsorbPointer(
+        absorbing: _isFinishing,
+        child: _buildCurrentView(),
+      ),
+    );
+  }
+
+  Widget _buildCurrentView() {
+    if (_sequence.isEmpty) return _buildEmptyState();
+    if (_unsavedSession != null) return _buildUnsavedView();
+    if (_isCountingDown) return _buildCountdownView();
+    if (_isResting) return _buildRestView();
+    if (_isHolding) return _buildHoldView();
+    return _buildExerciseView();
+  }
+
+  // ─── Finished, but the save failed ────────────────────────────────────
+  Widget _buildUnsavedView() {
+    final theme = AppThemeData.of(context);
+    final c = theme.c;
+    return Scaffold(
+      backgroundColor: c.bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
+              child: Row(
+                children: [
+                  AppIconButton(
+                    icon: Icons.close_rounded,
+                    onPressed: _handleBackPressed,
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.warning_amber_rounded,
+                        size: 56, color: c.inkMute),
+                    const SizedBox(height: 18),
+                    Text(
+                      'Could not save workout',
+                      style: displayStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w500,
+                          color: c.ink),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Your workout is finished but not saved yet.',
+                      style: bodyStyle(
+                          fontSize: 14, color: c.inkDim, height: 1.5),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 24),
+                    AppButton(
+                      label: _isFinishing ? 'Saving…' : 'Try again',
+                      onPressed: () => _finishWorkout(completed: true),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
