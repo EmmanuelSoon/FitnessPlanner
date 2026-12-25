@@ -105,6 +105,7 @@ void main() {
     await container.read(sessionsProvider.notifier).saveSession(buildWorkoutSession(id: 'ws1'));
 
     expect(fakeRepo.store.containsKey('ws1'), isTrue);
+    await pumpEventQueue(); // The reload finishes after the save.
     expect(container.read(sessionsProvider).value?.map((s) => s.id), ['ws1']);
   });
 
@@ -112,8 +113,28 @@ void main() {
     await container.read(sessionsProvider.future);
 
     await container.read(sessionsProvider.notifier).saveSession(buildWorkoutSession(id: 'ws1'));
+    await pumpEventQueue(); // The reschedule finishes after the save.
 
     verifyRescheduled();
+  });
+
+  test('saveSession() succeeds when rescheduling reminders fails', () async {
+    await container.read(sessionsProvider.future);
+    when(() => mockNotificationService.rescheduleAll(
+          meso: any(named: 'meso'),
+          overrideForDate: any(named: 'overrideForDate'),
+          plannedRunForDate: any(named: 'plannedRunForDate'),
+          workoutDoneOn: any(named: 'workoutDoneOn'),
+          runDoneOn: any(named: 'runDoneOn'),
+          workouts: any(named: 'workouts'),
+          time: any(named: 'time'),
+          enabled: any(named: 'enabled'),
+        )).thenAnswer((_) async => throw Exception('reminders failed'));
+
+    await expectLater(
+      container.read(sessionsProvider.notifier).saveSession(buildWorkoutSession(id: 'ws1')),
+      completes,
+    );
   });
 
   test('deleteSession() removes from the repository and updates state', () async {
@@ -133,5 +154,25 @@ void main() {
     await container.read(sessionsProvider.notifier).deleteSession('ws1');
 
     verifyRescheduled();
+  });
+
+  test('deleteSession() succeeds when rescheduling reminders fails', () async {
+    fakeRepo.store['ws1'] = buildWorkoutSession(id: 'ws1');
+    await container.read(sessionsProvider.future);
+    when(() => mockNotificationService.rescheduleAll(
+          meso: any(named: 'meso'),
+          overrideForDate: any(named: 'overrideForDate'),
+          plannedRunForDate: any(named: 'plannedRunForDate'),
+          workoutDoneOn: any(named: 'workoutDoneOn'),
+          runDoneOn: any(named: 'runDoneOn'),
+          workouts: any(named: 'workouts'),
+          time: any(named: 'time'),
+          enabled: any(named: 'enabled'),
+        )).thenAnswer((_) async => throw Exception('reminders failed'));
+
+    await expectLater(
+      container.read(sessionsProvider.notifier).deleteSession('ws1'),
+      completes,
+    );
   });
 }
