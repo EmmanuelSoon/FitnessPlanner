@@ -44,6 +44,13 @@ final notificationServiceProvider = Provider<NotificationService>((ref) {
   );
 }
 
+// Exact alarms arrive on time; inexact ones can be held back for hours while
+// the phone is idle. Falls back to inexact so reminders never stop altogether.
+AndroidScheduleMode scheduleModeFor(bool? canScheduleExact) =>
+    canScheduleExact == true
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle;
+
 class NotificationService {
   NotificationService._();
   static final instance = NotificationService._();
@@ -88,7 +95,7 @@ class NotificationService {
 
   // Cancels all pending notifications and re-schedules the next [horizonDays]
   // days that have a workout assigned. Notifications fire at [time] on each
-  // day. Uses inexact scheduling (no exact-alarm permission required).
+  // day, exactly on time where the OS allows it.
   Future<void> rescheduleAll({
     required Mesocycle? meso,
     required DayOverride? Function(DateTime) overrideForDate,
@@ -104,6 +111,11 @@ class NotificationService {
   }) async {
     await _plugin.cancelAll();
     if (!enabled || meso == null) return;
+
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    final scheduleMode =
+        scheduleModeFor(await android?.canScheduleExactNotifications());
 
     final workoutMap = {for (final w in workouts) w.id: w};
     final now = tz.TZDateTime.now(tz.local);
@@ -148,7 +160,7 @@ class NotificationService {
             priority: Priority.high,
           ),
         ),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        androidScheduleMode: scheduleMode,
       );
     }
   }

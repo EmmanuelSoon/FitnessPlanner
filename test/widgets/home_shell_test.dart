@@ -38,7 +38,10 @@ void main() {
     fakeRunRepo = FakeRunRepository();
     fakeSessionRepo = FakeSessionRepository();
     mockHealthService = MockHealthService();
-    when(() => mockHealthService.fetchRuns(since: any(named: 'since')))
+    when(() => mockHealthService.fetchRuns(
+          since: any(named: 'since'),
+          requestPermission: any(named: 'requestPermission'),
+        ))
         .thenAnswer((_) async => []);
   });
 

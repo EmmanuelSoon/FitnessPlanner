@@ -26,6 +26,5 @@ class SessionsNotifier extends AsyncNotifier<List<WorkoutSession>> {
   }
 
   // Logged sessions decide whether today's reminder is still needed.
-  Future<void> _reschedule() =>
-      rescheduleNotifications(ref, ref.read(mesocyclesProvider).asData?.value ?? []);
+  Future<void> _reschedule() => rescheduleNotifications(ref);
 }

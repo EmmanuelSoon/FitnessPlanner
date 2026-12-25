@@ -8,6 +8,14 @@ import 'package:fitness_planner/presentation/run_list_screen.dart';
 import 'package:fitness_planner/services/health_service.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
 
+import 'package:fitness_planner/data/mesocycle_repository.dart';
+import 'package:fitness_planner/data/override_repository.dart';
+import 'package:fitness_planner/data/run_override_repository.dart';
+import 'package:fitness_planner/data/session_repository.dart';
+import 'package:fitness_planner/data/workout_repository.dart';
+import 'package:fitness_planner/services/notification_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../support/reminder_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
@@ -23,9 +31,13 @@ void main() {
   });
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     fakeRunRepo = FakeRunRepository();
     mockHealthService = MockHealthService();
-    when(() => mockHealthService.fetchRuns(since: any(named: 'since')))
+    when(() => mockHealthService.fetchRuns(
+          since: any(named: 'since'),
+          requestPermission: any(named: 'requestPermission'),
+        ))
         .thenAnswer((_) async => []);
   });
 
@@ -35,6 +47,12 @@ void main() {
         overrides: [
           runRepositoryProvider.overrideWithValue(fakeRunRepo),
           healthServiceProvider.overrideWithValue(mockHealthService),
+          sessionRepositoryProvider.overrideWithValue(FakeSessionRepository()),
+          mesocycleRepositoryProvider.overrideWithValue(FakeMesocycleRepository()),
+          overrideRepositoryProvider.overrideWithValue(FakeOverrideRepository()),
+          runOverrideRepositoryProvider.overrideWithValue(FakeRunOverrideRepository()),
+          workoutRepositoryProvider.overrideWithValue(FakeWorkoutRepository()),
+          notificationServiceProvider.overrideWithValue(SilentNotificationService()),
         ],
       );
 
@@ -56,7 +74,10 @@ void main() {
   });
 
   testWidgets('silently imports new runs from Health Connect on open', (tester) async {
-    when(() => mockHealthService.fetchRuns(since: any(named: 'since')))
+    when(() => mockHealthService.fetchRuns(
+          since: any(named: 'since'),
+          requestPermission: any(named: 'requestPermission'),
+        ))
         .thenAnswer((_) async => [buildRunSession(id: 'hc_1', startedAt: DateTime(2026, 2, 1))]);
 
     await pumpList(tester);

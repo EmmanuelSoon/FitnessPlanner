@@ -79,7 +79,10 @@ class HealthService {
   ///
   /// Throws [HealthServiceException] when Health Connect is unavailable or
   /// the request fails — callers should catch and show a user-facing message.
-  Future<List<RunSession>> fetchRuns({required DateTime since}) async {
+  Future<List<RunSession>> fetchRuns({
+    required DateTime since,
+    bool requestPermission = true,
+  }) async {
     await _ensureConfigured();
 
     // hasPermissions() returns null (→ false) for READ-only on Android Health
@@ -88,9 +91,14 @@ class HealthService {
     // fire requestAuthorization() to surface the dialog when truly needed but
     // proceed regardless of its return value; the data fetch below is the
     // real access test and will throw if permissions are genuinely missing.
-    try {
-      await requestAuthorization();
-    } catch (_) {}
+    //
+    // Pass [requestPermission] false when syncing on app resume: the consent
+    // screen would itself resume the app and start another sync.
+    if (requestPermission) {
+      try {
+        await requestAuthorization();
+      } catch (_) {}
+    }
 
     final now = DateTime.now();
 
