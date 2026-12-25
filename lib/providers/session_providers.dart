@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fitness_planner/data/session_repository.dart';
 import 'package:fitness_planner/domain/models/workout_session.dart';
+import 'package:fitness_planner/providers/mesocycle_providers.dart';
 
 final sessionsProvider =
     AsyncNotifierProvider<SessionsNotifier, List<WorkoutSession>>(SessionsNotifier.new);
@@ -14,11 +15,17 @@ class SessionsNotifier extends AsyncNotifier<List<WorkoutSession>> {
     await ref.read(sessionRepositoryProvider).save(session);
     ref.invalidateSelf();
     await future;
+    await _reschedule();
   }
 
   Future<void> deleteSession(String id) async {
     await ref.read(sessionRepositoryProvider).delete(id);
     ref.invalidateSelf();
     await future;
+    await _reschedule();
   }
+
+  // Logged sessions decide whether today's reminder is still needed.
+  Future<void> _reschedule() =>
+      rescheduleNotifications(ref, ref.read(mesocyclesProvider).asData?.value ?? []);
 }

@@ -17,6 +17,33 @@ final notificationServiceProvider = Provider<NotificationService>((ref) {
   return NotificationService.instance;
 });
 
+// Decides what (if anything) a day's reminder should say. Parts already done
+// are dropped: a day with a workout and a run where the workout is logged
+// becomes a run-only reminder, and a day with everything logged gets none.
+//
+// Combines the strength workout and planned run into one body, e.g.
+// "Push Day + Easy · 5 km", "Easy · 5 km", or just "Push Day".
+({String title, String body})? reminderFor({
+  required String? workoutName,
+  required PlannedRun? plannedRun,
+  required bool workoutDone,
+  required bool runDone,
+}) {
+  final remainingWorkout = workoutDone ? null : workoutName;
+  final remainingRun = runDone ? null : plannedRun;
+  if (remainingWorkout == null && remainingRun == null) return null;
+
+  final parts = <String>[];
+  if (remainingWorkout != null) parts.add(remainingWorkout);
+  if (remainingRun != null) parts.add(remainingRun.summaryLabel);
+  return (
+    title: remainingWorkout != null
+        ? 'Time to prep for your workout!'
+        : 'Time for your run!',
+    body: parts.join(' + '),
+  );
+}
+
 class NotificationService {
   NotificationService._();
   static final instance = NotificationService._();
@@ -66,6 +93,10 @@ class NotificationService {
     required Mesocycle? meso,
     required DayOverride? Function(DateTime) overrideForDate,
     required PlannedRun? Function(DateTime) plannedRunForDate,
+    // Whether the strength workout [workoutId] was already logged on a day.
+    required bool Function(DateTime day, String workoutId) workoutDoneOn,
+    // Whether any run was already logged on a day.
+    required bool Function(DateTime day) runDoneOn,
     required List<Workout> workouts,
     required TimeOfDay time,
     required bool enabled,
@@ -82,19 +113,17 @@ class NotificationService {
       final day = today.add(Duration(days: i));
       final workoutId = workoutIdForDate(meso, overrideForDate(day), day);
       final plannedRun = plannedRunForDate(day);
-      if (workoutId == null && plannedRun == null) continue;
 
-      final workoutName =
-          workoutId != null ? (workoutMap[workoutId]?.name ?? 'Workout') : null;
-      // Combine the strength workout and planned run into one reminder body,
-      // e.g. "Push Day + Easy · 5 km", "Easy · 5 km", or just "Push Day".
-      final parts = <String>[];
-      if (workoutName != null) parts.add(workoutName);
-      if (plannedRun != null) parts.add(plannedRun.summaryLabel);
-      final body = parts.join(' + ');
-      final title = workoutName != null
-          ? 'Time to prep for your workout!'
-          : 'Time for your run!';
+      final reminder = reminderFor(
+        workoutName: workoutId != null
+            ? (workoutMap[workoutId]?.name ?? 'Workout')
+            : null,
+        plannedRun: plannedRun,
+        workoutDone: workoutId != null && workoutDoneOn(day, workoutId),
+        runDone: plannedRun != null && runDoneOn(day),
+      );
+      if (reminder == null) continue;
+
       final scheduledDate = tz.TZDateTime(
         tz.local,
         day.year,
@@ -107,8 +136,8 @@ class NotificationService {
 
       await _plugin.zonedSchedule(
         id: i,
-        title: title,
-        body: body,
+        title: reminder.title,
+        body: reminder.body,
         scheduledDate: scheduledDate,
         notificationDetails: const NotificationDetails(
           android: AndroidNotificationDetails(

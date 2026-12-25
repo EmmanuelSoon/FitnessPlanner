@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fitness_planner/data/mesocycle_repository.dart';
 import 'package:fitness_planner/data/override_repository.dart';
 import 'package:fitness_planner/data/run_override_repository.dart';
+import 'package:fitness_planner/data/run_repository.dart';
+import 'package:fitness_planner/data/session_repository.dart';
 import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/domain/models/day_override.dart';
 import 'package:fitness_planner/domain/models/planned_run.dart';
@@ -23,6 +25,8 @@ class MockNotificationService extends Mock implements NotificationService {}
 
 DayOverride? _fallbackOverrideFn(DateTime d) => null;
 PlannedRun? _fallbackPlannedRunFn(DateTime d) => null;
+bool _fallbackWorkoutDoneFn(DateTime d, String workoutId) => false;
+bool _fallbackRunDoneFn(DateTime d) => false;
 
 void main() {
   late MockNotificationService mockNotificationService;
@@ -30,6 +34,8 @@ void main() {
   setUpAll(() {
     registerFallbackValue(_fallbackOverrideFn);
     registerFallbackValue(_fallbackPlannedRunFn);
+    registerFallbackValue(_fallbackWorkoutDoneFn);
+    registerFallbackValue(_fallbackRunDoneFn);
     registerFallbackValue(<Workout>[]);
     registerFallbackValue(const TimeOfDay(hour: 0, minute: 0));
   });
@@ -40,6 +46,8 @@ void main() {
           meso: any(named: 'meso'),
           overrideForDate: any(named: 'overrideForDate'),
           plannedRunForDate: any(named: 'plannedRunForDate'),
+          workoutDoneOn: any(named: 'workoutDoneOn'),
+          runDoneOn: any(named: 'runDoneOn'),
           workouts: any(named: 'workouts'),
           time: any(named: 'time'),
           enabled: any(named: 'enabled'),
@@ -56,6 +64,8 @@ void main() {
       mesocycleRepositoryProvider.overrideWithValue(FakeMesocycleRepository()),
       overrideRepositoryProvider.overrideWithValue(FakeOverrideRepository()),
       runOverrideRepositoryProvider.overrideWithValue(FakeRunOverrideRepository()),
+      sessionRepositoryProvider.overrideWithValue(FakeSessionRepository()),
+      runRepositoryProvider.overrideWithValue(FakeRunRepository()),
       workoutRepositoryProvider.overrideWithValue(FakeWorkoutRepository()),
       notificationServiceProvider.overrideWithValue(mockNotificationService),
     ]);
@@ -120,6 +130,8 @@ void main() {
             meso: any(named: 'meso'),
             overrideForDate: any(named: 'overrideForDate'),
             plannedRunForDate: any(named: 'plannedRunForDate'),
+            workoutDoneOn: any(named: 'workoutDoneOn'),
+            runDoneOn: any(named: 'runDoneOn'),
             workouts: any(named: 'workouts'),
             time: any(named: 'time'),
             enabled: any(named: 'enabled'),

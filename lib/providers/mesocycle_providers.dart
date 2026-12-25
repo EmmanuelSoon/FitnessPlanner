@@ -3,6 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/mesocycle_repository.dart';
 import '../data/override_repository.dart';
 import '../data/run_override_repository.dart';
+import '../data/run_repository.dart';
+import '../data/session_repository.dart';
 import '../domain/models/mesocycle.dart';
 import '../domain/models/day_override.dart';
 import '../domain/models/run_override.dart';
@@ -266,6 +268,9 @@ final runOverridesProvider =
 // ─── Reminder reschedule helper (called from AsyncNotifier.ref only) ──
 
 Future<void> rescheduleNotifications(Ref ref, List<Mesocycle> mesoList) async {
+  final reminderState = ref.read(reminderProvider).asData?.value;
+  if (reminderState == null) return;
+
   final activeId = ref.read(activeMesoIdProvider).asData?.value;
   Mesocycle? meso;
   if (activeId != null) {
@@ -276,8 +281,12 @@ Future<void> rescheduleNotifications(Ref ref, List<Mesocycle> mesoList) async {
   final overrideRepo = ref.read(overrideRepositoryProvider);
   final runOverrideRepo = ref.read(runOverrideRepositoryProvider);
   final workouts = ref.read(workoutsProvider).asData?.value ?? [];
-  final reminderState = ref.read(reminderProvider).asData?.value;
-  if (reminderState == null) return;
+
+  // Logged training by local calendar day, so a reminder for something already
+  // done today can be skipped. Read straight from the repositories (like the
+  // override repos above) so the data is fresh even right after a save.
+  final sessions = ref.read(sessionRepositoryProvider).getAll();
+  final runs = ref.read(runRepositoryProvider).getAll();
 
   final activeMeso = meso;
   await ref.read(notificationServiceProvider).rescheduleAll(
@@ -288,6 +297,15 @@ Future<void> rescheduleNotifications(Ref ref, List<Mesocycle> mesoList) async {
         ? plannedRunForDate(
             activeMeso, runOverrideRepo.get(activeMeso.id, date), date)
         : null,
+    // Any saved session counts (even one ended early), but it must be the
+    // scheduled workout; a different workout leaves the reminder in place.
+    workoutDoneOn: (date, workoutId) => sessions.any((s) =>
+        s.workoutId == workoutId &&
+        normalizeDate(s.startedAt) == normalizeDate(date)),
+    // Any run counts toward the planned run: imported runs don't reliably
+    // carry the planned run type, so matching on type would miss real runs.
+    runDoneOn: (date) =>
+        runs.any((r) => normalizeDate(r.startedAt) == normalizeDate(date)),
     workouts: workouts,
     time: reminderState.time,
     enabled: reminderState.enabled,
