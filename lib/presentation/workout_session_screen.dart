@@ -368,6 +368,7 @@ class _WorkoutSessionScreenState
       return false;
     }
     if (!mounted) return true;
+    _closeRoutesAbove();
     if (completed) {
       // Item 3.2 — push workout complete screen
       Navigator.of(context).pushReplacement(
@@ -382,6 +383,14 @@ class _WorkoutSessionScreenState
       Navigator.of(context).pop();
     }
     return true;
+  }
+
+  /// Closes anything open on top of this screen, so that leaving it can't act
+  /// on another route and keep this screen underneath.
+  void _closeRoutesAbove() {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    Navigator.of(context).popUntil((r) => r == route);
   }
 
   /// Restarts the rest or hold timer stopped for the exit sheet, unless the
@@ -821,11 +830,16 @@ class _WorkoutSessionScreenState
                         _BigNumber(
                           value: '$_actualReps',
                           label: 'reps',
-                          onTap: () => openRepsPicker(
-                            context,
-                            _actualReps,
-                            (v) => setState(() => _actualReps = v),
-                          ),
+                          onTap: () {
+                            // A touch from before the save gets past the
+                            // AbsorbPointer.
+                            if (_isFinishing) return;
+                            openRepsPicker(
+                              context,
+                              _actualReps,
+                              (v) => setState(() => _actualReps = v),
+                            );
+                          },
                         ),
                         if (e.weight > 0) ...[
                           Container(
@@ -839,11 +853,14 @@ class _WorkoutSessionScreenState
                             value: fmtWeight(_actualWeight),
                             label: 'weight',
                             unit: 'kg',
-                            onTap: () => openWeightPicker(
-                              context,
-                              _actualWeight,
-                              (v) => setState(() => _actualWeight = v),
-                            ),
+                            onTap: () {
+                              if (_isFinishing) return;
+                              openWeightPicker(
+                                context,
+                                _actualWeight,
+                                (v) => setState(() => _actualWeight = v),
+                              );
+                            },
                           ),
                         ],
                       ],

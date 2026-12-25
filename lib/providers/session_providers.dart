@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fitness_planner/data/session_repository.dart';
@@ -12,15 +14,22 @@ class SessionsNotifier extends AsyncNotifier<List<WorkoutSession>> {
   Future<List<WorkoutSession>> build() async =>
       ref.read(sessionRepositoryProvider).getAll();
 
+  /// Completes once the session is stored. Reloading the list and rescheduling
+  /// reminders continue afterwards, so they can't hold up the caller.
   Future<void> saveSession(WorkoutSession session) async {
     await ref.read(sessionRepositoryProvider).save(session);
     ref.invalidateSelf();
-    await future;
-    // The session is stored by now, so a reminder error isn't a failed save.
+    unawaited(_logReload());
+    unawaited(_reschedule());
+  }
+
+  // Reloads now rather than on the next read, which would still get the old
+  // list.
+  Future<void> _logReload() async {
     try {
-      await _reschedule();
+      await future;
     } catch (e) {
-      debugPrint('Rescheduling reminders after a save failed: $e');
+      debugPrint('Reloading the sessions failed: $e');
     }
   }
 
@@ -31,6 +40,13 @@ class SessionsNotifier extends AsyncNotifier<List<WorkoutSession>> {
     await _reschedule();
   }
 
-  // Logged sessions decide whether today's reminder is still needed.
-  Future<void> _reschedule() => rescheduleNotifications(ref);
+  // Logged sessions decide whether today's reminder is still needed. They're
+  // already stored or deleted by now, so a reminder error is only logged.
+  Future<void> _reschedule() async {
+    try {
+      await rescheduleNotifications(ref);
+    } catch (e) {
+      debugPrint('Rescheduling reminders failed: $e');
+    }
+  }
 }

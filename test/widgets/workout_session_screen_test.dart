@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show Icons;
+import 'package:material_ui/material_ui.dart'
+    show Icons, MaterialPageRoute, Scaffold, TextButton;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fitness_planner/data/mesocycle_repository.dart';
@@ -83,6 +84,11 @@ class _ControlledSessionRepository extends FakeSessionRepository {
   Completer<void>? gate;
   bool failBeforeStoring = false;
   bool failAfterStoring = false;
+  bool failReload = false;
+
+  @override
+  List<WorkoutSession> getAll() =>
+      failReload ? throw Exception('reload failed') : super.getAll();
 
   @override
   Future<void> save(WorkoutSession session) async {
@@ -92,6 +98,12 @@ class _ControlledSessionRepository extends FakeSessionRepository {
     await super.save(session);
     if (failAfterStoring) throw Exception('failed after storing');
   }
+}
+
+/// Never finishes rescheduling reminders.
+class _HangingNotificationService extends Fake implements NotificationService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Completer<void>().future;
 }
 
 /// The big number on the rest and hold views. The font size tells it apart
@@ -124,9 +136,27 @@ void main() {
     fakeSessionRepo = FakeSessionRepository();
   });
 
-  Future<void> pumpSession(WidgetTester tester, Workout workout) => pumpApp(
+  /// With [fromHome], the session is opened from another screen, as in the app.
+  Future<void> pumpSession(
+    WidgetTester tester,
+    Workout workout, {
+    NotificationService? notifications,
+    bool fromHome = false,
+  }) async {
+    final session = WorkoutSessionScreen(workout: workout);
+    await pumpApp(
         tester,
-        WorkoutSessionScreen(workout: workout),
+        fromHome
+            ? Scaffold(
+                body: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => Navigator.push(
+                        context, MaterialPageRoute(builder: (_) => session)),
+                    child: const Text('open'),
+                  ),
+                ),
+              )
+            : session,
         overrides: [
           sessionRepositoryProvider.overrideWithValue(fakeSessionRepo),
           mesocycleRepositoryProvider.overrideWithValue(FakeMesocycleRepository()),
@@ -134,9 +164,16 @@ void main() {
           runOverrideRepositoryProvider.overrideWithValue(FakeRunOverrideRepository()),
           runRepositoryProvider.overrideWithValue(FakeRunRepository()),
           workoutRepositoryProvider.overrideWithValue(FakeWorkoutRepository()),
-          notificationServiceProvider.overrideWithValue(SilentNotificationService()),
+          notificationServiceProvider
+              .overrideWithValue(notifications ?? SilentNotificationService()),
         ],
       );
+    if (fromHome) {
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+  }
 
   Future<void> skipCountdown(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
 
@@ -485,6 +522,138 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.byType(WorkoutCompleteScreen), findsOneWidget);
+      expect(find.textContaining('Could not save workout'), findsNothing);
+    });
+
+    testWidgets('the workout finishes even if rescheduling reminders never does', (tester) async {
+      await pumpSession(tester, _oneSetWorkout(), notifications: _HangingNotificationService());
+      await skipCountdown(tester);
+
+      await tester.tap(find.text('Set complete'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WorkoutCompleteScreen), findsOneWidget);
+    });
+
+    testWidgets('the workout finishes even if reloading the sessions fails', (tester) async {
+      repo.failReload = true;
+      await pumpSession(tester, _oneSetWorkout());
+      await skipCountdown(tester);
+
+      await tester.tap(find.text('Set complete'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WorkoutCompleteScreen), findsOneWidget);
+    });
+
+    for (final number in ['10', '50']) {
+      testWidgets('a finger already on the number $number does not open its picker during a save', (tester) async {
+        repo.gate = Completer<void>();
+        await pumpSession(tester, _oneSetWorkout());
+        await skipCountdown(tester);
+
+        final finger = await tester.startGesture(tester.getCenter(find.text(number)));
+        await tester.tap(find.text('Set complete'), pointer: 2);
+        await tester.pump();
+        await finger.up();
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CupertinoPicker), findsNothing);
+      });
+    }
+
+    testWidgets('a route left on top during the save is closed along with the session screen', (tester) async {
+      repo.gate = Completer<void>();
+      await pumpSession(tester, _oneSetWorkout(), fromHome: true);
+      await skipCountdown(tester);
+
+      await tester.tap(find.text('Set complete'));
+      await tester.pump();
+      tester.state<NavigatorState>(find.byType(Navigator)).push(
+          MaterialPageRoute<void>(builder: (_) => const Text('on top')));
+      await tester.pumpAndSettle();
+      expect(find.text('on top'), findsOneWidget);
+      repo.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WorkoutCompleteScreen), findsOneWidget);
+      expect(find.text('on top', skipOffstage: false), findsNothing);
+      expect(find.byType(WorkoutSessionScreen, skipOffstage: false), findsNothing);
+    });
+
+    testWidgets('finishing after a "Save progress" that failed once stored keeps one session', (tester) async {
+      repo.failAfterStoring = true;
+      await pumpSession(tester, _twoSetWorkout());
+      await skipCountdown(tester);
+      await tester.tap(find.text('Set complete'));
+      await tester.pump();
+      await _openExitSheet(tester);
+      await tester.tap(find.text('Save progress'));
+      await tester.pump();
+      // Wait for the message to go away: it covers "Skip rest".
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
+      repo.failAfterStoring = false;
+      await tester.tap(find.text('Skip rest'));
+      await tester.pump();
+      await tester.tap(find.text('Set complete'));
+      await tester.pumpAndSettle();
+
+      expect(repo.store.values.map((s) => (s.completed, s.sets.length)), [(true, 2)]);
+    });
+
+    testWidgets('a failed "Save progress" restarts the elapsed time', (tester) async {
+      String elapsed() => tester
+          .widget<Text>(find.byWidgetPredicate((w) => w is Text && w.style?.fontSize == 28))
+          .data!;
+      repo.failBeforeStoring = true;
+      await pumpSession(tester, _twoSetWorkout());
+      await skipCountdown(tester);
+      await tester.tap(find.text('Set complete'));
+      await tester.pump();
+      await _openExitSheet(tester);
+      final before = elapsed();
+
+      await tester.tap(find.text('Save progress'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+
+      expect((before, elapsed()), ('00:01', '00:04'));
+    });
+
+    testWidgets('system back does nothing while the session is being saved', (tester) async {
+      repo.gate = Completer<void>();
+      await pumpSession(tester, _oneSetWorkout());
+      await skipCountdown(tester);
+      await tester.tap(find.text('Set complete'));
+      await tester.pump();
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Exit workout?'), findsNothing);
+    });
+
+    testWidgets('discarding after a failed save clears its message', (tester) async {
+      repo.failBeforeStoring = true;
+      await pumpSession(tester, _twoSetWorkout(), fromHome: true);
+      await skipCountdown(tester);
+      await tester.tap(find.text('Set complete'));
+      await tester.pump();
+      await _openExitSheet(tester);
+      await tester.tap(find.text('Save progress'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('Could not save workout'), findsOneWidget);
+
+      await _openExitSheet(tester);
+      await tester.tap(find.text('Discard'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text('open'), findsOneWidget);
       expect(find.textContaining('Could not save workout'), findsNothing);
     });
   });
