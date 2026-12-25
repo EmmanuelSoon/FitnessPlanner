@@ -61,6 +61,12 @@ class _WorkoutSessionScreenState
   int _actualReps = 0;
   double _actualWeight = 0;
 
+  // True while the session is being saved, so it can't be saved twice.
+  bool _isFinishing = false;
+
+  // Shared by every save attempt: a retry overwrites instead of duplicating.
+  String? _sessionId;
+
   @override
   void initState() {
     super.initState();
@@ -191,6 +197,7 @@ class _WorkoutSessionScreenState
 
   // ─── Set actions ──────────────────────────────────────────────────────
   void _finishSet() {
+    if (_isFinishing) return;
     final e = _sequence[_index];
     if (e.timedDuration != null) {
       _holdTimer?.cancel();
@@ -222,6 +229,7 @@ class _WorkoutSessionScreenState
   }
 
   void _skipSet() {
+    if (_isFinishing) return;
     final e = _sequence[_index];
     if (e.timedDuration != null) {
       _holdTimer?.cancel();
@@ -317,14 +325,17 @@ class _WorkoutSessionScreenState
     _maybeStartHold();
   }
 
-  Future<void> _finishWorkout({required bool completed}) async {
+  /// Returns false if the save failed and the user is still on this screen.
+  Future<bool> _finishWorkout({required bool completed}) async {
+    if (_isFinishing) return true;
+    _isFinishing = true;
     _restTimer?.cancel();
     _holdTimer?.cancel();
     _elapsedTimer?.cancel();
     _countdownTimer?.cancel();
     WakelockPlus.disable();
     final session = WorkoutSession(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: _sessionId ??= DateTime.now().millisecondsSinceEpoch.toString(),
       workoutId: widget.workout.id,
       workoutName: widget.workout.name,
       startedAt: _startedAt,
@@ -332,8 +343,25 @@ class _WorkoutSessionScreenState
       completed: completed,
       sets: List.unmodifiable(_logged),
     );
-    await ref.read(sessionsProvider.notifier).saveSession(session);
-    if (!mounted) return;
+    try {
+      await ref.read(sessionsProvider.notifier).saveSession(session);
+    } catch (e) {
+      debugPrint('Saving the workout session failed: $e');
+      if (!mounted) return false;
+      setState(() {
+        _isFinishing = false;
+        // The retry logs the last set again.
+        if (completed) _logged.removeLast();
+      });
+      _startElapsedTimer();
+      WakelockPlus.enable();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Could not save workout. Please try again.')),
+      );
+      return false;
+    }
+    if (!mounted) return true;
     if (completed) {
       // Item 3.2 — push workout complete screen
       Navigator.of(context).pushReplacement(
@@ -347,9 +375,22 @@ class _WorkoutSessionScreenState
       );
       Navigator.of(context).pop();
     }
+    return true;
+  }
+
+  /// Restarts the rest or hold timer stopped for the exit sheet, unless the
+  /// user had already paused it.
+  void _resumeActiveTimer() {
+    if (!mounted || _isPaused) return;
+    if (_isResting) {
+      _startRestTimer();
+    } else if (_isHolding) {
+      _startHoldTimer();
+    }
   }
 
   Future<void> _handleBackPressed() async {
+    if (_isFinishing) return;
     if (_isCountingDown) {
       _countdownTimer?.cancel();
       WakelockPlus.disable();
@@ -361,12 +402,18 @@ class _WorkoutSessionScreenState
       Navigator.of(context).pop();
       return;
     }
+    // Stop the timers, or a hold that ends behind the sheet finishes the set.
+    _restTimer?.cancel();
+    _holdTimer?.cancel();
     final choice = await _showExitDialog();
     if (choice == 'save') {
-      await _finishWorkout(completed: false);
+      final saved = await _finishWorkout(completed: false);
+      if (!saved) _resumeActiveTimer();
     } else if (choice == 'discard') {
       WakelockPlus.disable();
       if (mounted) Navigator.of(context).pop();
+    } else {
+      _resumeActiveTimer();
     }
   }
 
