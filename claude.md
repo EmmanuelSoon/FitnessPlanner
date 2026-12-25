@@ -15,7 +15,6 @@ adb is at: C:\Users\emman\AppData\Local\Android\Sdk\platform-tools\adb.exe
 
 ## Git & Version Control
 
-- Never commit or push without asking first, even if the changes look complete and correct.
 - PR titles must use a Conventional Commits prefix (`feat:`, `fix:`, `chore:`, etc.) since this repo squash-merges — the PR title becomes the commit message.
 
 ## Testing Conventions
