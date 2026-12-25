@@ -203,3 +203,20 @@ List<PersonalRecord> recordsSetInSession(
   String sessionId,
 ) =>
     allTimeRecords.where((r) => r.sessionId == sessionId).toList();
+
+/// The [PersonalRecordType]s that belong to a single exercise (as opposed to
+/// `sessionTonnage`'s workout-name label or `fastestPace`'s running-only
+/// one) — used to filter the records list down to one lift's own records
+/// for its detail screen.
+const _kPerExerciseRecordTypes = {
+  PersonalRecordType.heaviestWeight,
+  PersonalRecordType.mostReps,
+  PersonalRecordType.longestHold,
+  PersonalRecordType.bestEst1Rm,
+};
+
+/// The [records] set on [exerciseName] itself, in their given order.
+List<PersonalRecord> recordsForExercise(List<PersonalRecord> records, String exerciseName) => [
+      for (final r in records)
+        if (_kPerExerciseRecordTypes.contains(r.type) && r.label == exerciseName) r,
+    ];

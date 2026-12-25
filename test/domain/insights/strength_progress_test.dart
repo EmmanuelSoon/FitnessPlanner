@@ -669,4 +669,33 @@ void main() {
       expect(ranked.single.excludedHighRepSessions, 3);
     });
   });
+
+  group('setsForExercise', () {
+    test("collects the exercise's sets under each session id, in logged order", () {
+      final [a, b, c] = [_weighted(weight: 60), _weighted(weight: 65), _weighted(weight: 70)];
+      final sessions = [
+        _session(id: 's1', startedAt: DateTime(2026, 1, 1), sets: [b, _bodyweight(reps: 8), a]),
+        _session(id: 's2', startedAt: DateTime(2026, 1, 8), sets: [c]),
+      ];
+
+      expect(setsForExercise(sessions, 'Bench Press'), {
+        's1': [b, a],
+        's2': [c],
+      });
+    });
+
+    test('leaves out skipped sets, and sessions with no other set of the exercise', () {
+      final done = _weighted(weight: 60);
+      final skipped = _weighted(weight: 65, skipped: true);
+      final sessions = [
+        _session(id: 's1', startedAt: DateTime(2026, 1, 1), sets: [done, skipped]),
+        _session(id: 's2', startedAt: DateTime(2026, 1, 8), sets: [skipped]),
+        _session(id: 's3', startedAt: DateTime(2026, 1, 15), sets: [_bodyweight(reps: 8)]),
+      ];
+
+      expect(setsForExercise(sessions, 'Bench Press'), {
+        's1': [done],
+      });
+    });
+  });
 }

@@ -4,8 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fitness_planner/data/run_repository.dart';
 import 'package:fitness_planner/data/session_repository.dart';
-import 'package:fitness_planner/domain/insights/insights_window.dart';
-import 'package:fitness_planner/domain/insights/strength_progress.dart';
 import 'package:fitness_planner/domain/models/logged_set.dart';
 import 'package:fitness_planner/domain/models/run_session.dart';
 import 'package:fitness_planner/domain/models/workout_session.dart';
@@ -23,159 +21,6 @@ import '../support/reminder_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
-
-LiftProgress _progress({
-  String exerciseName = 'Bench Press',
-  LiftStatus status = LiftStatus.progressing,
-  double startValue = 60,
-  double currentValue = 65,
-  double? percentDelta = 8.3,
-}) => LiftProgress(
-  exerciseName: exerciseName,
-  metric: LiftMetric.weighted,
-  startValue: startValue,
-  currentValue: currentValue,
-  absoluteDelta: currentValue - startValue,
-  percentDelta: percentDelta,
-  percentPer30Days: percentDelta,
-  sessionCount: 4,
-  excludedHighRepSessions: 0,
-  firstDate: DateTime(2026, 1, 1),
-  lastDate: DateTime(2026, 2, 1),
-  spanDays: 31,
-  bestDate: DateTime(2026, 2, 1),
-  weeksSinceBest: status == LiftStatus.holding ? 6 : 0,
-  isExtrapolated: false,
-  status: status,
-);
-
-LiftSessionPoint _point(DateTime date, {double value = 60}) => LiftSessionPoint(
-  date: date,
-  sessionId: date.toIso8601String(),
-  value: value,
-  best: value,
-  setsCounted: 1,
-  setsPerformed: 1,
-  metric: LiftMetric.weighted,
-);
-
-void _rankedLiftsForWindowTests() {
-  group('rankedLiftsForWindow', () {
-    test('the window cutoff is Monday-aligned, not a raw day-count subtraction from now', () {
-      // now = Wed Jan 7 2026. For an 8-week window the raw day-count cutoff
-      // (now - 56d) is Nov 12 2025, but the Monday-aligned week start used
-      // for rest-week exclusion is Nov 17 2025 — a point dated in that 5-day
-      // gap must not be included, or it can silently escape deload-week
-      // exclusion (whose lookup only ever checks aligned week starts).
-      final now = DateTime(2026, 1, 7);
-      final points = [
-        _point(DateTime(2025, 11, 14)), // in the misalignment gap
-        _point(DateTime(2025, 11, 20)),
-        _point(DateTime(2025, 11, 27)),
-        _point(DateTime(2025, 12, 4)),
-        _point(DateTime(2025, 12, 11)),
-        _point(DateTime(2025, 12, 18)),
-      ];
-      final series = {'Bench Press': LiftSeries(points: points, excludedHighRepSessions: 0)};
-
-      final ranked = rankedLiftsForWindow(
-        series,
-        window: InsightsWindow.eightWeeks,
-        sessionDates: [for (final p in points) p.date],
-        mesocycle: null,
-        now: now,
-      );
-
-      expect(ranked.single.sessionCount, 5);
-    });
-  });
-}
-
-void _windowStartForTests() {
-  group('windowStartFor', () {
-    test('resolves to the same Monday-aligned cutoff rankedLiftsForWindow slices to', () {
-      // Same fixture as the rankedLiftsForWindow test above: an 8-week
-      // window's Monday-aligned cutoff for this `now` is Nov 17 2025, not
-      // the raw day-count Nov 12 2025.
-      final now = DateTime(2026, 1, 7);
-
-      final start = windowStartFor(InsightsWindow.eightWeeks, const [], now);
-
-      expect(start, DateTime(2025, 11, 17));
-    });
-  });
-}
-
-void _verdictTests() {
-  group('computeVerdict', () {
-    test('an empty ranked list reports insufficient data', () {
-      final verdict = computeVerdict(const []);
-
-      expect(verdict.kind, VerdictKind.insufficientData);
-    });
-
-    test('no lift progressing reports all-stalled', () {
-      final verdict = computeVerdict([
-        _progress(exerciseName: 'Squat', status: LiftStatus.holding),
-      ]);
-
-      expect(verdict.kind, VerdictKind.allStalled);
-    });
-
-    test('at least one progressing lift reports the progressing kind', () {
-      final verdict = computeVerdict([
-        _progress(exerciseName: 'Bench Press', status: LiftStatus.progressing),
-      ]);
-
-      expect(verdict.kind, VerdictKind.progressing);
-    });
-
-    test('the headline counts how many lifts are moving out of the total', () {
-      final verdict = computeVerdict([
-        _progress(exerciseName: 'Bench Press', status: LiftStatus.progressing),
-        _progress(exerciseName: 'Squat', status: LiftStatus.holding),
-      ]);
-
-      expect(verdict.headline, 'One of two lifts is moving.');
-    });
-
-    test('a regressing lift is named in the detail line ahead of a holding lift', () {
-      final verdict = computeVerdict([
-        _progress(exerciseName: 'Bench Press', status: LiftStatus.progressing),
-        _progress(exerciseName: 'Squat', status: LiftStatus.holding),
-        _progress(exerciseName: 'Deadlift', status: LiftStatus.regressing, percentDelta: -4.0),
-      ]);
-
-      expect(verdict.detail, contains('Deadlift'));
-    });
-
-    test('a holding lift not named when nothing is regressing', () {
-      final verdict = computeVerdict([
-        _progress(exerciseName: 'Bench Press', status: LiftStatus.progressing),
-        _progress(exerciseName: 'Squat', status: LiftStatus.holding),
-      ]);
-
-      expect(verdict.detail, contains('Squat'));
-    });
-
-    test('every lift progressing names nothing as stuck', () {
-      final verdict = computeVerdict([
-        _progress(exerciseName: 'Bench Press', status: LiftStatus.progressing),
-      ]);
-
-      expect(verdict.detail, isNot(contains('Bench Press')));
-    });
-
-    test('every lift progressing does not contradict itself by calling anything steady', () {
-      final verdict = computeVerdict([
-        _progress(exerciseName: 'Bench Press', status: LiftStatus.progressing),
-        _progress(exerciseName: 'Squat', status: LiftStatus.progressing),
-      ]);
-
-      expect(verdict.detail, isNot(contains('holding steady')));
-    });
-  });
-}
 
 DateTime _mondayOf(DateTime dt) {
   final day = DateTime(dt.year, dt.month, dt.day);
@@ -239,10 +84,6 @@ WorkoutSession _categorySession({
 );
 
 void main() {
-  _verdictTests();
-  _rankedLiftsForWindowTests();
-  _windowStartForTests();
-
   late FakeSessionRepository fakeRepo;
   late FakeRunRepository fakeRunRepo;
 
@@ -365,6 +206,27 @@ void main() {
 
     expect(find.byType(LiftDetailScreen), findsOneWidget);
     expect(find.text('Bench Press'), findsWidgets);
+  });
+
+  testWidgets("a lift's detail screen gets only that lift's sets and records, and the window start", (tester) async {
+    seedFourSessionProgressingLift(fakeRepo);
+    fakeRepo.store['other'] = _liftSession(
+      id: 'other',
+      startedAt: DateTime.now().subtract(const Duration(days: 2)),
+      exerciseName: 'Squat',
+      weight: 100,
+    );
+
+    await pumpInsights(tester);
+    final ledger = find.byKey(const ValueKey('liftLedger'));
+    await tester.tap(find.descendant(of: ledger, matching: find.text('Bench Press')));
+    await tester.pumpAndSettle();
+
+    final detail = tester.widget<LiftDetailScreen>(find.byType(LiftDetailScreen));
+    final monday = _mondayOf(DateTime.now());
+    expect(detail.setsBySessionId.keys, unorderedEquals(['ws0', 'ws1', 'ws2', 'ws3']));
+    expect(detail.records.map((r) => r.label).toSet(), {'Bench Press'});
+    expect(detail.windowStart, DateTime(monday.year, monday.month, monday.day - 7 * 7));
   });
 
   testWidgets('a bodyweight (reps-only) lift also appears in the ledger, not just weighted lifts', (tester) async {

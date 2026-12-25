@@ -455,4 +455,41 @@ void main() {
       expect(recordsSetInSession([], 'nonexistent'), isEmpty);
     });
   });
+
+  group('recordsForExercise', () {
+    PersonalRecord record(PersonalRecordType type, String label) => PersonalRecord(
+      type: type,
+      label: label,
+      value: 1,
+      reps: 1,
+      achievedAt: DateTime(2026, 3, 1),
+      sessionId: 's1',
+    );
+
+    test("keeps all four per-exercise types for the exercise, in their given order", () {
+      final own = [
+        record(PersonalRecordType.bestEst1Rm, 'Bench Press'),
+        record(PersonalRecordType.heaviestWeight, 'Bench Press'),
+        record(PersonalRecordType.longestHold, 'Bench Press'),
+        record(PersonalRecordType.mostReps, 'Bench Press'),
+      ];
+
+      expect(recordsForExercise(own, 'Bench Press'), own);
+    });
+
+    test('leaves out records of other exercises', () {
+      final records = [record(PersonalRecordType.heaviestWeight, 'Squat')];
+
+      expect(recordsForExercise(records, 'Bench Press'), isEmpty);
+    });
+
+    test('leaves out session and run records whose label matches the exercise name', () {
+      final records = [
+        record(PersonalRecordType.sessionTonnage, 'Running'),
+        record(PersonalRecordType.fastestPace, 'Running'),
+      ];
+
+      expect(recordsForExercise(records, 'Running'), isEmpty);
+    });
+  });
 }

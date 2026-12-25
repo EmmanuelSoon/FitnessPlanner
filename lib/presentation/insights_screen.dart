@@ -5,15 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fitness_planner/domain/format.dart';
 import 'package:fitness_planner/domain/insights/insights_window.dart';
 import 'package:fitness_planner/domain/insights/personal_records.dart';
+import 'package:fitness_planner/domain/insights/ranked_lifts.dart';
 import 'package:fitness_planner/domain/insights/running_trends.dart';
 import 'package:fitness_planner/domain/insights/strength_progress.dart';
 import 'package:fitness_planner/domain/insights/training_load.dart';
+import 'package:fitness_planner/domain/insights/verdict.dart';
 import 'package:fitness_planner/domain/insights/volume_stats.dart';
-import 'package:fitness_planner/domain/models/logged_set.dart';
 import 'package:fitness_planner/domain/models/mesocycle.dart';
 import 'package:fitness_planner/domain/models/run_session.dart';
 import 'package:fitness_planner/domain/models/workout_session.dart';
-import 'package:fitness_planner/domain/schedule/schedule_logic.dart';
 import 'package:fitness_planner/presentation/all_sessions_screen.dart';
 import 'package:fitness_planner/presentation/lift_detail_screen.dart';
 import 'package:fitness_planner/presentation/records_screen.dart';
@@ -24,83 +24,6 @@ import 'package:fitness_planner/providers/mesocycle_providers.dart';
 import 'package:fitness_planner/providers/run_providers.dart';
 import 'package:fitness_planner/providers/session_providers.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
-
-// ─── Verdict copy ────────────────────────────────────────────────────────
-//
-// The hero states the finding as a sentence, not a bare number: how many
-// tracked lifts are moving, and which ones aren't. See plan 022's "Design"
-// section for why — a number with a small label is exactly what this tab
-// replaces.
-
-enum VerdictKind { progressing, allStalled, insufficientData }
-
-class Verdict {
-  final VerdictKind kind;
-  final String headline;
-  final String detail;
-
-  const Verdict({required this.kind, required this.headline, required this.detail});
-}
-
-const _kNumberWords = [
-  'zero', 'one', 'two', 'three', 'four', 'five',
-  'six', 'seven', 'eight', 'nine', 'ten',
-];
-
-String _countWord(int n) => n >= 0 && n < _kNumberWords.length ? _kNumberWords[n] : n.toString();
-
-String _capitalize(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
-
-/// Joins [names] into a natural-language list: "A", "A and B", or
-/// "A, B, and N more" beyond two — a hero sentence should stay a sentence,
-/// not enumerate an entire ledger.
-String _joinNames(List<String> names) {
-  if (names.length == 1) return names.first;
-  if (names.length == 2) return '${names[0]} and ${names[1]}';
-  return '${names[0]}, ${names[1]}, and ${names.length - 2} more';
-}
-
-/// The tab's hero finding: how many of [ranked]'s lifts are progressing, and
-/// which ones aren't — regressing lifts are named ahead of merely-holding
-/// ones, since a decline is more urgent to flag than a plateau.
-Verdict computeVerdict(List<LiftProgress> ranked) {
-  if (ranked.isEmpty) {
-    return const Verdict(
-      kind: VerdictKind.insufficientData,
-      headline: 'Not enough data yet.',
-      detail: "Log four sessions of a lift and it'll show up here.",
-    );
-  }
-
-  final moving = ranked.where((l) => l.status == LiftStatus.progressing).toList();
-  if (moving.isEmpty) {
-    return const Verdict(
-      kind: VerdictKind.allStalled,
-      headline: 'Nothing has moved in six weeks.',
-      detail: 'Your last few sessions repeated the same weights.',
-    );
-  }
-
-  final regressing = ranked.where((l) => l.status == LiftStatus.regressing).toList();
-  final holding = ranked.where((l) => l.status == LiftStatus.holding).toList();
-  final total = ranked.length;
-
-  final headline = '${_capitalize(_countWord(moving.length))} of ${_countWord(total)} '
-      'lift${total == 1 ? '' : 's'} ${moving.length == 1 ? 'is' : 'are'} moving.';
-
-  final String detail;
-  if (regressing.isNotEmpty) {
-    final names = _joinNames([for (final l in regressing) l.exerciseName]);
-    detail = '$names ${regressing.length == 1 ? 'is' : 'are'} trending down.';
-  } else if (holding.isNotEmpty) {
-    final names = _joinNames([for (final l in holding) l.exerciseName]);
-    detail = "$names ${holding.length == 1 ? "hasn't" : "haven't"} moved in six weeks.";
-  } else {
-    detail = 'Keep it up.';
-  }
-
-  return Verdict(kind: VerdictKind.progressing, headline: headline, detail: detail);
-}
 
 class InsightsScreen extends ConsumerStatefulWidget {
   const InsightsScreen({super.key});
@@ -136,66 +59,6 @@ String _windowCaption(InsightsWindow window) {
 /// "this week's sets" is always literally this week, independent of the
 /// ledger's own window selector above it.
 const int _kWeeklyLoadWeeks = 5;
-
-/// Every ranked lift within [window], across all three [LiftMetric] kinds —
-/// concatenated by metric (weighted, then bodyweight reps, then timed
-/// holds) rather than interleaved by raw percent, since cross-normalising
-/// percentages across metric kinds is misleading (plan 022: a 6→9 rep jump
-/// reads as +50%, dwarfing a realistic e1RM gain). Restricting the ledger to
-/// weighted lifts only would silently drop bodyweight/timed-hold exercises
-/// from progression tracking entirely.
-///
-/// The window's cutoff is the earliest Monday in the same
-/// [weekBucketStarts] list used to build [excludedWeekStarts] below — not a
-/// raw day-count subtraction from [now]. Those two must share one week-start
-/// list, or a session dated in the few days between a raw cutoff and the
-/// nearest Monday can silently escape deload-week exclusion, since its week
-/// would never appear in the exclusion set at all.
-List<DateTime> _bucketStartsFor(InsightsWindow window, List<DateTime> sessionDates, DateTime now) {
-  final resolvedWeeks = resolveWeeks(window, sessionDates, now);
-  return weekBucketStarts(weeks: resolvedWeeks, now: now);
-}
-
-/// The earliest Monday-aligned week-start within [window] — the same cutoff
-/// [rankedLiftsForWindow] slices lift series to. Exposed separately so a
-/// lift detail screen can mark where the tab's currently selected window
-/// begins on a lift's full, unwindowed history chart.
-DateTime windowStartFor(InsightsWindow window, List<DateTime> sessionDates, DateTime now) =>
-    _bucketStartsFor(window, sessionDates, now).first;
-
-List<LiftProgress> rankedLiftsForWindow(
-  Map<String, LiftSeries> fullSeries, {
-  required InsightsWindow window,
-  required List<DateTime> sessionDates,
-  required Mesocycle? mesocycle,
-  required DateTime now,
-}) {
-  final bucketStarts = _bucketStartsFor(window, sessionDates, now);
-  final cutoff = bucketStarts.first;
-
-  final windowedSeries = {
-    for (final entry in fullSeries.entries)
-      entry.key: LiftSeries(
-        points: [
-          for (final p in entry.value.points)
-            if (!p.date.isBefore(cutoff)) p,
-        ],
-        excludedHighRepSessions: entry.value.excludedHighRepSessions,
-      ),
-  };
-
-  final excludedWeekStarts = mesocycle == null
-      ? const <DateTime>{}
-      : {
-          for (final w in bucketStarts)
-            if (isRestWeek(mesocycle, w)) w,
-        };
-
-  return [
-    for (final metric in LiftMetric.values)
-      ...rankedLifts(windowedSeries, only: metric, now: now, excludedWeekStarts: excludedWeekStarts),
-  ];
-}
 
 class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   // Null until the user explicitly taps a mode: resolved to 'Running' when
@@ -430,8 +293,8 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                             [for (final s in sessions) s.startedAt],
                             DateTime.now(),
                           ),
-                          setsBySessionId: _setsForExercise(sessions, lift.exerciseName),
-                          records: _recordsForExercise(records, lift.exerciseName),
+                          setsBySessionId: setsForExercise(sessions, lift.exerciseName),
+                          records: recordsForExercise(records, lift.exerciseName),
                         ),
                       ),
                     ),
@@ -638,39 +501,6 @@ class _VerdictSection extends StatelessWidget {
 // 022's design section, colour never encodes direction (a bar left of zero
 // is a loss, right is a gain) and accent is reserved for the "now" endpoint
 // only, so the bar and the start dot stay neutral.
-
-/// The [PersonalRecordType]s that belong to a single exercise (as opposed to
-/// `sessionTonnage`'s workout-name label or `fastestPace`'s running-only
-/// one) — used to filter the records list down to one lift's own records
-/// for its detail screen.
-const _kPerExerciseRecordTypes = {
-  PersonalRecordType.heaviestWeight,
-  PersonalRecordType.mostReps,
-  PersonalRecordType.longestHold,
-  PersonalRecordType.bestEst1Rm,
-};
-
-List<PersonalRecord> _recordsForExercise(List<PersonalRecord> records, String exerciseName) => [
-      for (final r in records)
-        if (_kPerExerciseRecordTypes.contains(r.type) && r.label == exerciseName) r,
-    ];
-
-/// One pass over [sessions] collecting every non-skipped set logged for
-/// [exerciseName], keyed by session id — the lift detail screen's "sets
-/// behind this point" panel. Built lazily on tap rather than memoized
-/// per-exercise up front, since only one lift's sets are ever needed at a
-/// time.
-Map<String, List<LoggedSet>> _setsForExercise(List<WorkoutSession> sessions, String exerciseName) {
-  final result = <String, List<LoggedSet>>{};
-  for (final session in sessions) {
-    final sets = [
-      for (final s in session.sets)
-        if (!s.skipped && s.exerciseName == exerciseName) s,
-    ];
-    if (sets.isNotEmpty) result[session.id] = sets;
-  }
-  return result;
-}
 
 const double _kLedgerNameWidth = 86;
 const double _kLedgerValueWidth = 82;
