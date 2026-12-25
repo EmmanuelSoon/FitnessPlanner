@@ -37,6 +37,7 @@ void main() {
     when(() => mockHealthService.fetchRuns(
           since: any(named: 'since'),
           requestPermission: any(named: 'requestPermission'),
+          skip: any(named: 'skip'),
         ))
         .thenAnswer((_) async => []);
   });
@@ -77,6 +78,7 @@ void main() {
     when(() => mockHealthService.fetchRuns(
           since: any(named: 'since'),
           requestPermission: any(named: 'requestPermission'),
+          skip: any(named: 'skip'),
         ))
         .thenAnswer((_) async => [buildRunSession(id: 'hc_1', startedAt: DateTime(2026, 2, 1))]);
 

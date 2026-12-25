@@ -56,12 +56,14 @@ void main() {
   Future<List<dynamic>> fetchCall() => health.fetchRuns(
         since: any(named: 'since'),
         requestPermission: any(named: 'requestPermission'),
+        skip: any(named: 'skip'),
       );
 
   void stubFetch(List<String> ids) {
     when(() => health.fetchRuns(
           since: any(named: 'since'),
           requestPermission: any(named: 'requestPermission'),
+        skip: any(named: 'skip'),
         )).thenAnswer((_) async => [for (final id in ids) buildRunSession(id: id)]);
   }
 
@@ -171,7 +173,9 @@ void main() {
     await container.read(runsProvider.notifier).syncOnResume();
 
     verifyInOrder([
-      () => health.fetchRuns(since: any(named: 'since'), requestPermission: false),
+      () => health.fetchRuns(since: any(named: 'since'),
+          requestPermission: false,
+          skip: any(named: 'skip')),
       rescheduleCall,
     ]);
     expect(runRepo.store.containsKey('hc_1'), isTrue);
@@ -181,7 +185,70 @@ void main() {
     when(() => health.fetchRuns(
           since: any(named: 'since'),
           requestPermission: any(named: 'requestPermission'),
+        skip: any(named: 'skip'),
         )).thenThrow(const HealthServiceException('unavailable'));
+
+    await container.read(runsProvider.notifier).syncOnResume();
+
+    verify(rescheduleCall).called(1);
+  });
+
+  List<dynamic> fetchArgs() => verify(() => health.fetchRuns(
+        since: captureAny(named: 'since'),
+        requestPermission: captureAny(named: 'requestPermission'),
+        skip: captureAny(named: 'skip'),
+      )).captured;
+
+  int daysBack(List<dynamic> args) =>
+      DateTime.now().difference(args.whereType<DateTime>().single).inDays;
+
+  test('a deleted Health Connect run is not imported again', () async {
+    stubFetch(['hc_1']);
+    final notifier = container.read(runsProvider.notifier);
+    await notifier.importFromHealthConnect();
+    await notifier.deleteRun('hc_1');
+
+    await notifier.importFromHealthConnect();
+
+    expect(runRepo.store, isEmpty);
+  });
+
+  test('known and deleted runs are skipped before their metrics are read', () async {
+    runRepo.store['hc_known'] = buildRunSession(id: 'hc_known');
+    final notifier = container.read(runsProvider.notifier);
+    await notifier.deleteRun('hc_deleted');
+
+    await notifier.importFromHealthConnect();
+
+    final skip = fetchArgs().whereType<bool Function(String)>().single;
+    expect(['hc_known', 'hc_deleted', 'hc_new'].map(skip), [true, true, false]);
+  });
+
+  test('a manual sync looks back 90 days', () async {
+    await container.read(runsProvider.notifier).importFromHealthConnect();
+
+    expect(daysBack(fetchArgs()), 90);
+  });
+
+  test('a resume sync looks back 7 days', () async {
+    await container.read(runsProvider.notifier).syncOnResume();
+
+    expect(daysBack(fetchArgs()), 7);
+  });
+
+  test('a manual sync during a silent import still asks for permission', () async {
+    final notifier = container.read(runsProvider.notifier);
+
+    await Future.wait([
+      notifier.importFromHealthConnect(requestPermission: false),
+      notifier.importFromHealthConnect(),
+    ]);
+
+    expect(fetchArgs().whereType<bool>(), [false, true]);
+  });
+
+  test('a resume that imports a run reschedules once', () async {
+    stubFetch(['hc_1']);
 
     await container.read(runsProvider.notifier).syncOnResume();
 
