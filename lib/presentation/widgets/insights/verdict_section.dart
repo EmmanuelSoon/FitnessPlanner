@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:fitness_planner/domain/insights/insights_window.dart';
+import 'package:fitness_planner/domain/insights/strength_progress.dart';
 import 'package:fitness_planner/domain/insights/verdict.dart';
+import 'package:fitness_planner/presentation/widgets/insights_charts.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
 
 String _windowCaption(InsightsWindow window) {
@@ -20,11 +22,24 @@ class VerdictSection extends StatelessWidget {
   final Verdict verdict;
   final InsightsWindow window;
 
-  const VerdictSection({super.key, required this.verdict, required this.window});
+  /// The metrics of the lifts behind [verdict]. Empty = no lifts yet.
+  final Set<LiftMetric> metrics;
+
+  const VerdictSection({
+    super.key,
+    required this.verdict,
+    required this.window,
+    required this.metrics,
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = AppThemeData.of(context).c;
+    final metric = switch (metrics.length) {
+      0 => LiftMetric.weighted,
+      1 => metrics.single,
+      _ => null,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -40,7 +55,7 @@ class VerdictSection extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'Estimated 1RM, top three sets averaged, ${_windowCaption(window)}.',
+          '${liftValueCaption(metric)}, ${_windowCaption(window)}.',
           style: bodyStyle(fontSize: 12, color: c.inkDim, height: 1.4),
         ),
       ],

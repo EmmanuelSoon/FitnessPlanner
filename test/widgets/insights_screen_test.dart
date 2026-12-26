@@ -612,4 +612,41 @@ void main() {
     expect(find.text('Tempo'), findsNothing);
     expect(find.textContaining('logged in the last 8 weeks.'), findsNothing);
   });
+
+  group('the summary caption', () {
+    /// Four weekly sessions, with one exercise per entry of [weights].
+    Future<void> pumpLifts(WidgetTester tester, Map<String, double> weights) async {
+      final thisWeek = _mondayOf(DateTime.now());
+      weights.forEach((name, weight) {
+        for (var i = 0; i < 4; i++) {
+          fakeRepo.store['$name$i'] = _liftSession(
+            id: '$name$i',
+            startedAt: thisWeek.subtract(Duration(days: 7 * i)),
+            exerciseName: name,
+            weight: weight,
+            reps: 10 - i,
+          );
+        }
+      });
+      await pumpInsights(tester);
+    }
+
+    testWidgets('says "Estimated 1RM" for weighted lifts', (tester) async {
+      await pumpLifts(tester, {'Bench Press': 60});
+
+      expect(find.text('Estimated 1RM, top three sets averaged, last 8 weeks.'), findsOneWidget);
+    });
+
+    testWidgets('says "Reps" for bodyweight lifts', (tester) async {
+      await pumpLifts(tester, {'Pull-up': 0});
+
+      expect(find.text('Reps, top three sets averaged, last 8 weeks.'), findsOneWidget);
+    });
+
+    testWidgets('names no measure when the lifts have different ones', (tester) async {
+      await pumpLifts(tester, {'Bench Press': 60, 'Pull-up': 0});
+
+      expect(find.text('Top three sets averaged, last 8 weeks.'), findsOneWidget);
+    });
+  });
 }

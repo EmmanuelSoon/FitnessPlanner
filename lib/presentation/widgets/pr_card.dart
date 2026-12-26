@@ -163,8 +163,8 @@ String _formatRelativeTime(DateTime at, {DateTime? now}) {
   if (days < 7) return '${days}d ago';
   final weeks = days ~/ 7;
   if (weeks < 5) return '${weeks}w ago';
-  final months = days ~/ 30;
-  if (months < 12) return '${months}mo ago';
+  // By days: 12 months of 30 days end before a year does.
+  if (days < 365) return '${days ~/ 30}mo ago';
   final years = days ~/ 365;
   return '${years}y ago';
 }

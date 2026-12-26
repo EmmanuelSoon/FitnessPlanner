@@ -698,4 +698,59 @@ void main() {
       });
     });
   });
+
+  group('computeLiftProgress with rest weeks', () {
+    // Weekly from Monday 5 January.
+    final series = [
+      for (var i = 0; i < 4; i++) _point(DateTime(2026, 1, 5 + 7 * i), 100.0 + 10 * i),
+    ];
+
+    LiftProgress progressWithRestWeeks(int count) => computeLiftProgress(
+          series,
+          exerciseName: 'Bench Press',
+          now: DateTime(2026, 1, 27),
+          excludedWeekStarts: {for (final p in series.take(count)) p.date},
+        )!;
+
+    test('uses every session when only one is outside a rest week', () {
+      expect(progressWithRestWeeks(3).absoluteDelta, 20); // Mean of 120, 130 against 100, 110.
+    });
+
+    test('leaves rest weeks out when two sessions are outside one', () {
+      expect(progressWithRestWeeks(2).absoluteDelta, 10); // 130 against 120.
+    });
+  });
+
+  group('a lift with reps sets and a timed set', () {
+    LiftSeries seriesFor(List<List<LoggedSet>> sessions) => allLiftSeries([
+          for (final (i, sets) in sessions.indexed)
+            _session(id: 's$i', startedAt: DateTime(2026, 1, 1 + i), sets: sets),
+        ])['Plank']!;
+
+    test('has no point for a session without a hold time', () {
+      final series = seriesFor([
+        [_bodyweight(exerciseName: 'Plank', reps: 8)],
+        [_timed(heldSeconds: 30)],
+      ]);
+
+      expect(series.points.map((p) => p.value), [30]);
+    });
+
+    test('does not average in a set without a hold time', () {
+      final series = seriesFor([
+        [_timed(heldSeconds: 30), _bodyweight(exerciseName: 'Plank', reps: 8)],
+      ]);
+
+      expect(series.points.single.value, 30);
+    });
+
+    test('does not count its reps sessions as too many reps', () {
+      final series = seriesFor([
+        [_bodyweight(exerciseName: 'Plank', reps: 8)],
+        [_timed(heldSeconds: 30)],
+      ]);
+
+      expect(series.excludedHighRepSessions, 0);
+    });
+  });
 }

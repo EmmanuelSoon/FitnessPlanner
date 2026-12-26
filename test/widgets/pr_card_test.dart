@@ -33,4 +33,25 @@ void main() {
     expect(find.textContaining('Just now'), findsNothing);
     expect(find.textContaining('ago'), findsOneWidget);
   });
+
+  for (final (days, label) in [(359, '11mo ago'), (360, '12mo ago'), (364, '12mo ago'), (365, '1y ago')]) {
+    testWidgets('a record from $days days ago says "$label"', (tester) async {
+      final now = DateTime(2026, 3, 1);
+      await pumpApp(
+        tester,
+        PRCard(
+          record: PersonalRecord(
+            type: PersonalRecordType.mostReps,
+            label: 'Pull-up',
+            value: 14,
+            achievedAt: DateTime(now.year, now.month, now.day - days),
+            sessionId: 'ws1',
+          ),
+          now: now,
+        ),
+      );
+
+      expect(find.textContaining(label), findsOneWidget);
+    });
+  }
 }
