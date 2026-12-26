@@ -20,6 +20,7 @@ import 'package:fitness_planner/providers/mesocycle_providers.dart';
 import 'package:fitness_planner/providers/reminder_provider.dart';
 import 'package:fitness_planner/services/notification_service.dart';
 
+import '../support/app_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
@@ -178,5 +179,118 @@ void main() {
 
     expect(fakeMesoRepo.store.containsKey('m1'), isFalse);
     expect(find.byType(MesocycleSetupScreen), findsNothing);
+  });
+
+  group('saving', () {
+    late AppFakes fakes;
+    late ProviderContainer container;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({'active_mesocycle_id': 'm1'});
+      fakes = AppFakes()..mesocycles.store['m1'] = buildMesocycle(id: 'm1', name: 'Old Block');
+      container = fakes.container();
+      await container.read(activeMesoIdProvider.future);
+      await container.read(mesocyclesProvider.future);
+    });
+
+    Future<void> openNew(WidgetTester tester) async {
+      await pumpPushed(tester, const MesocycleSetupScreen(), container: container);
+      await tester.enterText(find.byType(TextField), 'New Block');
+    }
+
+    String newPlanId() => fakes.mesocycles.store.keys.singleWhere((id) => id != 'm1');
+
+    testWidgets('a new plan schedules its reminders', (tester) async {
+      await openNew(tester);
+
+      await tester.tap(find.text('Create mesocycle'));
+      await tester.pumpAndSettle();
+
+      expect(fakes.notifications.reschedules.last.mesoId, newPlanId());
+    });
+
+    testWidgets('a double tap creates one plan', (tester) async {
+      fakes.mesocycles.saveDelay = const Duration(milliseconds: 100);
+      await openNew(tester);
+
+      await tester.tap(find.text('Create mesocycle'));
+      await tester.pump(const Duration(milliseconds: 5));
+      await tester.tap(find.text('Create mesocycle'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      expect(fakes.mesocycles.store, hasLength(2)); // With the old one.
+    });
+
+    testWidgets('a double tap closes one screen', (tester) async {
+      fakes.mesocycles.saveDelay = const Duration(milliseconds: 100);
+      await openNew(tester);
+
+      await tester.tap(find.text('Create mesocycle'));
+      await tester.pump(const Duration(milliseconds: 5));
+      await tester.tap(find.text('Create mesocycle'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      expect(find.text('open'), findsOneWidget);
+    });
+
+    testWidgets('a failed save keeps the previous plan active', (tester) async {
+      fakes.mesocycles.failSaves = true;
+      await openNew(tester);
+
+      await tester.tap(find.text('Create mesocycle'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(activeMesoIdProvider).value, 'm1');
+    });
+
+    testWidgets('a failed save can be tried again', (tester) async {
+      fakes.mesocycles.failSaves = true;
+      await openNew(tester);
+      await tester.tap(find.text('Create mesocycle'));
+      await tester.pump(const Duration(seconds: 1));
+      ScaffoldMessenger.of(tester.element(find.byType(MesocycleSetupScreen))).clearSnackBars();
+      await tester.pumpAndSettle();
+      fakes.mesocycles.failSaves = false;
+
+      await tester.tap(find.text('Create mesocycle'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('open'), findsOneWidget);
+    });
+
+    testWidgets('without a name, it says that one is needed', (tester) async {
+      await pumpPushed(tester, const MesocycleSetupScreen(), container: container);
+
+      await tester.tap(find.text('Create mesocycle'));
+      await tester.pump();
+
+      expect(find.text('Please enter a mesocycle name'), findsOneWidget);
+    });
+  });
+
+  group('the start date', () {
+    testWidgets('can be picked for a new plan', (tester) async {
+      await pumpSetup(tester);
+
+      await tester.tap(find.text('Anchor Monday'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+    });
+
+    testWidgets('cannot be picked for an existing plan', (tester) async {
+      await pumpSetup(tester, mesocycle: buildMesocycle());
+
+      await tester.tap(find.text('Anchor Monday'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DatePickerDialog), findsNothing);
+    });
+
+    testWidgets('of an existing plan points to "Adjust"', (tester) async {
+      await pumpSetup(tester, mesocycle: buildMesocycle());
+
+      expect(find.textContaining('"Adjust" on the calendar'), findsOneWidget);
+    });
   });
 }

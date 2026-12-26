@@ -27,6 +27,50 @@ class _ReminderPickerSheetState extends ConsumerState<_ReminderPickerSheet> {
   late TimeOfDay _time;
   bool _loaded = false;
 
+  // True from the first tap on Save until the sheet closes or the save fails.
+  bool _saving = false;
+
+  // Shown in the sheet, because the sheet covers a snackbar.
+  String? _error;
+
+  Future<void> _save() async {
+    // A second tap can arrive before the disabled button is drawn.
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      if (_enabled && !ref.read(reminderProvider).value!.enabled) {
+        // Newly enabled: request permission first.
+        final granted =
+            await ref.read(notificationServiceProvider).requestPermissions();
+        if (!mounted) return;
+        if (!granted) {
+          setState(() {
+            _enabled = false;
+            _saving = false;
+            _error = 'Enable notifications in system settings to use reminders.';
+          });
+          return;
+        }
+      }
+      final notifier = ref.read(reminderProvider.notifier);
+      final mesocycles = ref.read(mesocyclesProvider.notifier);
+      await notifier.setEnabled(_enabled);
+      await notifier.setTime(_time);
+      await mesocycles.reschedule();
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      debugPrint('Saving the reminder settings failed: $e');
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'Could not update reminders. Please try again.';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final reminderAsync = ref.watch(reminderProvider);
@@ -145,33 +189,15 @@ class _ReminderPickerSheetState extends ConsumerState<_ReminderPickerSheet> {
               ),
             ),
           ],
+          if (_error case final error?) ...[
+            const SizedBox(height: 16),
+            Text(error, style: bodyStyle(fontSize: 13, color: c.danger, height: 1.4)),
+          ],
           const SizedBox(height: 22),
           AppButton(
             label: 'Save',
             full: true,
-            onPressed: () async {
-              final notifier = ref.read(reminderProvider.notifier);
-              if (_enabled && !ref.read(reminderProvider).value!.enabled) {
-                // Newly enabled — request permission first.
-                final granted =
-                    await NotificationService.instance.requestPermissions();
-                if (!granted) {
-                  if (context.mounted) {
-                    setState(() => _enabled = false);
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text(
-                        'Enable notifications in system settings to use reminders.',
-                      ),
-                    ));
-                  }
-                  return;
-                }
-              }
-              await notifier.setEnabled(_enabled);
-              await notifier.setTime(_time);
-              await ref.read(mesocyclesProvider.notifier).reschedule();
-              if (context.mounted) Navigator.pop(context);
-            },
+            onPressed: _saving ? null : _save,
           ),
         ],
       ),

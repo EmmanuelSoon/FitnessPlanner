@@ -35,6 +35,13 @@ class _MesocycleSetupScreenState extends ConsumerState<MesocycleSetupScreen> {
   late Map<int, String?> _weekdayWorkouts; // 1=Mon..7=Sun
   late Map<int, PlannedRun?> _weekdayRuns; // 1=Mon..7=Sun
 
+  // Shared by every save attempt: a retry overwrites instead of duplicating.
+  late final String _id = widget.existingMeso?.id ??
+      DateTime.now().millisecondsSinceEpoch.toString();
+
+  // True from the first tap on Save until the screen closes or the save fails.
+  bool _saving = false;
+
   @override
   void initState() {
     super.initState();
@@ -105,12 +112,18 @@ class _MesocycleSetupScreenState extends ConsumerState<MesocycleSetupScreen> {
                   _InfoRow(
                     label: 'Anchor Monday',
                     value: _formatDate(_anchorDate),
-                    onTap: () => _pickAnchorDate(context),
+                    // The anchor never changes after creation (see
+                    // Mesocycle.originalAnchor).
+                    onTap: widget.existingMeso != null
+                        ? null
+                        : () => _pickAnchorDate(context),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      'Snapped to the Monday of your chosen week.',
+                      widget.existingMeso != null
+                          ? 'The start date can\'t be changed. To change the current week, use "Adjust" on the calendar.'
+                          : 'Snapped to the Monday of your chosen week.',
                       style: bodyStyle(fontSize: 12, color: c.inkMute),
                     ),
                   ),
@@ -202,7 +215,7 @@ class _MesocycleSetupScreenState extends ConsumerState<MesocycleSetupScreen> {
                         ? 'Save changes'
                         : 'Create mesocycle',
                     full: true,
-                    onPressed: _save,
+                    onPressed: _saving ? null : _save,
                   ),
                   if (widget.existingMeso != null) ...[
                     const SizedBox(height: 8),
@@ -501,11 +514,19 @@ class _MesocycleSetupScreenState extends ConsumerState<MesocycleSetupScreen> {
   }
 
   Future<void> _save() async {
+    // A second tap can arrive before the disabled button is drawn.
+    if (_saving) return;
     final name = _nameController.text.trim();
-    if (name.isEmpty) return;
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a mesocycle name')),
+      );
+      return;
+    }
+    setState(() => _saving = true);
 
     final meso = (widget.existingMeso ?? Mesocycle(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: _id,
       name: name,
       trainingWeeks: _trainingWeeks,
       restWeeks: _restWeeks,
@@ -517,17 +538,16 @@ class _MesocycleSetupScreenState extends ConsumerState<MesocycleSetupScreen> {
       name: name,
       trainingWeeks: _trainingWeeks,
       restWeeks: _restWeeks,
-      originalAnchor: widget.existingMeso != null ? null : _anchorDate,
       weekdayWorkouts: Map.from(_weekdayWorkouts),
       weekdayRuns: Map.from(_weekdayRuns),
     );
 
     try {
-      await ref.read(mesocyclesProvider.notifier).save(meso);
-      await ref.read(activeMesoIdProvider.notifier).setActive(meso.id);
+      await ref.read(mesocyclesProvider.notifier).save(meso, activate: true);
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
+        setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Failed to save: $e')),
         );
@@ -636,7 +656,7 @@ class _InfoRow extends StatelessWidget {
   final String label;
   final String value;
   final Color? valueColor;
-  final VoidCallback onTap;
+  final VoidCallback? onTap; // null = read-only, without the chevron
 
   const _InfoRow({
     required this.label,
@@ -671,8 +691,10 @@ class _InfoRow extends StatelessWidget {
                 color: valueColor ?? c.ink,
               ),
             ),
-            const SizedBox(width: 6),
-            Icon(Icons.chevron_right_rounded, size: 16, color: c.inkMute),
+            if (onTap != null) ...[
+              const SizedBox(width: 6),
+              Icon(Icons.chevron_right_rounded, size: 16, color: c.inkMute),
+            ],
           ],
         ),
       ),
