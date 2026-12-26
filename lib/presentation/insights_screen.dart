@@ -297,7 +297,7 @@ class _Body extends StatelessWidget {
             ),
             const SizedBox(height: 10),
           ],
-          PaceTrendCard(weeks: paceWeeks),
+          PaceTrendCard(weeks: paceWeeks, runType: selectedRunType),
         ],
         const SizedBox(height: 22),
         InsightsRowLink(

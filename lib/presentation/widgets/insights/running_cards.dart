@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:fitness_planner/domain/format.dart';
 import 'package:fitness_planner/domain/insights/running_trends.dart';
 import 'package:fitness_planner/domain/insights/volume_stats.dart';
+import 'package:fitness_planner/domain/models/run_session.dart';
 import 'package:fitness_planner/presentation/widgets/app_widgets.dart';
 import 'package:fitness_planner/presentation/widgets/insights_charts.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
@@ -120,7 +121,7 @@ class DistanceCard extends StatelessWidget {
                 ),
               ],
               const Spacer(),
-              Text('vs 8w ago', style: bodyStyle(fontSize: 12, color: c.inkMute)),
+              Text('vs ${weeks.length - 1}w ago', style: bodyStyle(fontSize: 12, color: c.inkMute)),
             ],
           ),
           const SizedBox(height: 8),
@@ -138,12 +139,16 @@ class DistanceCard extends StatelessWidget {
 class PaceTrendCard extends StatelessWidget {
   final List<WeekRunStats> weeks;
 
-  const PaceTrendCard({super.key, required this.weeks});
+  /// The run type that [weeks] is filtered to, or null for every type.
+  final RunType? runType;
+
+  const PaceTrendCard({super.key, required this.weeks, required this.runType});
 
   @override
   Widget build(BuildContext context) {
     final theme = AppThemeData.of(context);
     final c = theme.c;
+    final type = runType;
 
     // Weeks with no runs carry no pace — plotting them as 0 would read as
     // an impossibly fast week on an inverted (lower-is-better) axis, so
@@ -176,7 +181,9 @@ class PaceTrendCard extends StatelessWidget {
           const SizedBox(height: 12),
           if (withPace.isEmpty)
             Text(
-              'No runs logged in the last 8 weeks.',
+              type == null
+                  ? 'No runs logged in the last 8 weeks.'
+                  : 'No "${runTypeLabel(type)}" runs logged in the last 8 weeks.',
               style: bodyStyle(fontSize: 13, color: c.inkMute),
             )
           else

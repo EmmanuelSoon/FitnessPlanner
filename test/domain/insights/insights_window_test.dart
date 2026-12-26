@@ -28,13 +28,21 @@ void main() {
       expect(resolveWeeks(InsightsWindow.all, dates, now), 8);
     });
 
-    test('all spans from the earliest date to now, rounded up to whole weeks', () {
-      final dates = [
-        now.subtract(const Duration(days: 140)), // exactly 20 weeks
-        now.subtract(const Duration(days: 30)),
-      ];
+    test('all counts every Monday week from the earliest date to now, including both', () {
+      // now is a Sunday, in the week of Mon Sep 7. The earliest date is in the
+      // week of Mon Apr 20, 20 weeks before it.
+      final dates = [DateTime(2026, 8, 14), DateTime(2026, 4, 26)];
 
-      expect(resolveWeeks(InsightsWindow.all, dates, now), 20);
+      expect(resolveWeeks(InsightsWindow.all, dates, now), 21);
+    });
+
+    test('all counts the same weeks whichever day of the week the earliest date is', () {
+      final weeks = {
+        for (var day = 20; day <= 26; day++)
+          resolveWeeks(InsightsWindow.all, [DateTime(2026, 4, day, 18)], now),
+      };
+
+      expect(weeks, {21});
     });
 
     test('all with a very long history clamps to the 156-week ceiling', () {

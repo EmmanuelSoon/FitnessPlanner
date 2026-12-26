@@ -44,6 +44,34 @@ void main() {
       expect(verdict.kind, VerdictKind.allStalled);
     });
 
+    test('every lift holding says nothing has moved', () {
+      final verdict = computeVerdict([
+        _progress(exerciseName: 'Squat', status: LiftStatus.holding),
+      ]);
+
+      expect(
+        (verdict.headline, verdict.detail),
+        ('Nothing has moved in six weeks.', 'Your last few sessions repeated the same weights.'),
+      );
+    });
+
+    test('no lift progressing and some regressing names the regressing lifts', () {
+      final verdict = computeVerdict([
+        _progress(exerciseName: 'Squat', status: LiftStatus.holding),
+        _progress(exerciseName: 'Deadlift', status: LiftStatus.regressing),
+      ]);
+
+      expect(verdict.detail, 'Deadlift is trending down.');
+    });
+
+    test('no lift progressing and some regressing does not claim nothing has moved', () {
+      final verdict = computeVerdict([
+        _progress(exerciseName: 'Deadlift', status: LiftStatus.regressing),
+      ]);
+
+      expect(verdict.headline, 'Nothing is moving up.');
+    });
+
     test('at least one progressing lift reports the progressing kind', () {
       final verdict = computeVerdict([
         _progress(exerciseName: 'Bench Press', status: LiftStatus.progressing),
@@ -80,13 +108,21 @@ void main() {
       expect(verdict.detail, "Squat hasn't moved in six weeks.");
     });
 
-    test('every lift progressing names nothing as stuck', () {
+    test('the headline uses plural wording for more than one moving lift', () {
       final verdict = computeVerdict([
         _progress(exerciseName: 'Bench Press', status: LiftStatus.progressing),
         _progress(exerciseName: 'Squat', status: LiftStatus.progressing),
       ]);
 
       expect(verdict.headline, 'Two of two lifts are moving.');
+    });
+
+    test('every lift progressing names nothing as stuck', () {
+      final verdict = computeVerdict([
+        _progress(exerciseName: 'Bench Press', status: LiftStatus.progressing),
+        _progress(exerciseName: 'Squat', status: LiftStatus.progressing),
+      ]);
+
       expect(verdict.detail, 'Keep it up.');
     });
 

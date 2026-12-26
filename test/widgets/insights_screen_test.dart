@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fitness_planner/data/run_repository.dart';
 import 'package:fitness_planner/data/session_repository.dart';
@@ -11,17 +12,16 @@ import 'package:fitness_planner/presentation/insights_screen.dart';
 import 'package:fitness_planner/presentation/lift_detail_screen.dart';
 import 'package:fitness_planner/presentation/widgets/insights/insights_common.dart';
 import 'package:fitness_planner/providers/run_providers.dart';
-
 import 'package:fitness_planner/data/mesocycle_repository.dart';
 import 'package:fitness_planner/data/override_repository.dart';
 import 'package:fitness_planner/data/run_override_repository.dart';
 import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/services/notification_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../support/reminder_fakes.dart';
+
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
+import '../support/reminder_fakes.dart';
 
 DateTime _mondayOf(DateTime dt) {
   final day = DateTime(dt.year, dt.month, dt.day);
@@ -432,29 +432,48 @@ void main() {
     });
   }
 
-  for (final (firstWeekMeters, arrow, percent) in [
-    (4000.0, Icons.arrow_upward_rounded, '25%'),
-    (10000.0, Icons.arrow_downward_rounded, '50%'),
+  /// One run in the first week of the distance chart, and 5 km this week.
+  void seedDistanceChange({required double firstWeekMeters}) {
+    final monday = _mondayOf(DateTime.now());
+    final firstWeek = DateTime(monday.year, monday.month, monday.day - 7 * 7, 7);
+    fakeRunRepo.store['first'] = RunSession(
+      id: 'first',
+      startedAt: firstWeek,
+      endedAt: firstWeek.add(const Duration(minutes: 30)),
+      distanceMeters: firstWeekMeters,
+      runType: RunType.easy,
+    );
+    fakeRunRepo.store['now'] = buildRunSession(id: 'now', startedAt: monday); // 5 km
+  }
+
+  for (final (change, firstWeekMeters, arrow, percent) in [
+    ('an increase', 4000.0, Icons.arrow_upward_rounded, '25%'),
+    ('a decrease', 10000.0, Icons.arrow_downward_rounded, '50%'),
   ]) {
-    testWidgets('5 km this week after ${firstWeekMeters ~/ 1000} km in the first week shows a $percent change',
-        (tester) async {
-      final monday = _mondayOf(DateTime.now());
-      final firstWeek = DateTime(monday.year, monday.month, monday.day - 7 * 7, 7);
-      fakeRunRepo.store['first'] = RunSession(
-        id: 'first',
-        startedAt: firstWeek,
-        endedAt: firstWeek.add(const Duration(minutes: 30)),
-        distanceMeters: firstWeekMeters,
-        runType: RunType.easy,
-      );
-      fakeRunRepo.store['now'] = buildRunSession(id: 'now', startedAt: monday); // 5 km
+    testWidgets('$change in distance shows the matching arrow', (tester) async {
+      seedDistanceChange(firstWeekMeters: firstWeekMeters);
 
       await pumpInsights(tester);
 
       expect(find.byIcon(arrow), findsOneWidget);
+    });
+
+    testWidgets('$change in distance shows the percentage', (tester) async {
+      seedDistanceChange(firstWeekMeters: firstWeekMeters);
+
+      await pumpInsights(tester);
+
       expect(find.text(percent), findsOneWidget);
     });
   }
+
+  testWidgets('the distance change is compared with seven weeks ago', (tester) async {
+    seedDistanceChange(firstWeekMeters: 4000);
+
+    await pumpInsights(tester);
+
+    expect(find.text('vs 7w ago'), findsOneWidget);
+  });
 
   test('counts are grouped in thousands', () {
     expect([999, 1000, 1234567].map(fmtCount), ['999', '1,000', '1,234,567']);
@@ -478,6 +497,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('No records yet — log a run'), findsOneWidget);
+  });
+
+  testWidgets('without any runs, the pace trend says so without naming a type', (tester) async {
+    fakeRepo.store['ws1'] = buildWorkoutSession(id: 'ws1', startedAt: DateTime(2026, 1, 5));
+
+    await pumpInsights(tester);
+    await tester.tap(find.text('Running'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No runs logged in the last 8 weeks.'), findsOneWidget);
   });
 
   testWidgets('no run-type selector shows when every logged run shares one type', (tester) async {
@@ -532,12 +561,12 @@ void main() {
     await pumpInsights(tester);
     await tester.tap(find.text('Running'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('No runs logged in the last 8 weeks.'), findsNothing);
+    expect(find.textContaining('logged in the last 8 weeks.'), findsNothing);
 
     await tester.tap(find.text('Tempo'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('No runs logged in the last 8 weeks.'), findsOneWidget);
+    expect(find.textContaining('No "Tempo" runs logged in the last 8 weeks.'), findsOneWidget);
   });
 
   testWidgets('the run-type filter resets once the selected type has no runs left', (tester) async {
@@ -581,6 +610,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Tempo'), findsNothing);
-    expect(find.textContaining('No runs logged in the last 8 weeks.'), findsNothing);
+    expect(find.textContaining('logged in the last 8 weeks.'), findsNothing);
   });
 }

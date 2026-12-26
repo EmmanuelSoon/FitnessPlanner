@@ -7,6 +7,7 @@ import 'package:fitness_planner/domain/insights/strength_progress.dart';
 // section for why — a number with a small label is exactly what this tab
 // replaces.
 
+/// [allStalled] means that no lift is progressing; some may be regressing.
 enum VerdictKind { progressing, allStalled, insufficientData }
 
 class Verdict {
@@ -35,6 +36,11 @@ String _joinNames(List<String> names) {
   return '${names[0]}, ${names[1]}, and ${names.length - 2} more';
 }
 
+String _regressingDetail(List<LiftProgress> regressing) {
+  final names = _joinNames([for (final l in regressing) l.exerciseName]);
+  return '$names ${regressing.length == 1 ? 'is' : 'are'} trending down.';
+}
+
 /// The tab's hero finding: how many of [ranked]'s lifts are progressing, and
 /// which ones aren't — regressing lifts are named ahead of merely-holding
 /// ones, since a decline is more urgent to flag than a plateau.
@@ -48,6 +54,14 @@ Verdict computeVerdict(List<LiftProgress> ranked) {
   }
 
   final moving = ranked.where((l) => l.status == LiftStatus.progressing).toList();
+  final regressing = ranked.where((l) => l.status == LiftStatus.regressing).toList();
+  if (moving.isEmpty && regressing.isNotEmpty) {
+    return Verdict(
+      kind: VerdictKind.allStalled,
+      headline: 'Nothing is moving up.',
+      detail: _regressingDetail(regressing),
+    );
+  }
   if (moving.isEmpty) {
     return const Verdict(
       kind: VerdictKind.allStalled,
@@ -56,7 +70,6 @@ Verdict computeVerdict(List<LiftProgress> ranked) {
     );
   }
 
-  final regressing = ranked.where((l) => l.status == LiftStatus.regressing).toList();
   final holding = ranked.where((l) => l.status == LiftStatus.holding).toList();
   final total = ranked.length;
 
@@ -65,8 +78,7 @@ Verdict computeVerdict(List<LiftProgress> ranked) {
 
   final String detail;
   if (regressing.isNotEmpty) {
-    final names = _joinNames([for (final l in regressing) l.exerciseName]);
-    detail = '$names ${regressing.length == 1 ? 'is' : 'are'} trending down.';
+    detail = _regressingDetail(regressing);
   } else if (holding.isNotEmpty) {
     final names = _joinNames([for (final l in holding) l.exerciseName]);
     detail = "$names ${holding.length == 1 ? "hasn't" : "haven't"} moved in six weeks.";

@@ -1,4 +1,4 @@
-import 'package:fitness_planner/domain/insights/insights_shared.dart' show mean;
+import 'package:fitness_planner/domain/insights/insights_shared.dart' show chronological, mean;
 import 'package:fitness_planner/domain/insights/volume_stats.dart' show weekBucketStarts, weekStartOf;
 import 'package:fitness_planner/domain/models/exercise_library.dart';
 import 'package:fitness_planner/domain/models/logged_set.dart';
@@ -62,18 +62,22 @@ class CategoryLoad {
 /// One calendar week's training load, broken down by muscle group.
 /// [isPartial] is true only for the week containing "now" — it hasn't fully
 /// elapsed yet, so it must never be folded into a trailing mean (see
-/// [compareToTrailing]).
+/// [compareToTrailing]). [isBeforeFirstSession] is true for a week that ended
+/// before the first logged session, which is no data rather than a skipped
+/// week.
 class WeekLoad {
   final DateTime weekStart;
   final Map<String, CategoryLoad> byCategory;
   final int sessionCount;
   final bool isPartial;
+  final bool isBeforeFirstSession;
 
   const WeekLoad({
     required this.weekStart,
     required this.byCategory,
     required this.sessionCount,
     required this.isPartial,
+    this.isBeforeFirstSession = false,
   });
 
   /// Always the sum of [byCategory]'s working sets — derived rather than
@@ -88,7 +92,12 @@ class _CategoryAccumulator {
   final Set<String> exerciseNames = {};
 }
 
-WeekLoad _buildWeekLoad(DateTime weekStart, List<WorkoutSession> sessions, {required bool isPartial}) {
+WeekLoad _buildWeekLoad(
+  DateTime weekStart,
+  List<WorkoutSession> sessions, {
+  required bool isPartial,
+  required bool isBeforeFirstSession,
+}) {
   final acc = <String, _CategoryAccumulator>{};
   for (final session in sessions) {
     for (final set in session.sets) {
@@ -118,6 +127,7 @@ WeekLoad _buildWeekLoad(DateTime weekStart, List<WorkoutSession> sessions, {requ
     byCategory: byCategory,
     sessionCount: sessions.length,
     isPartial: isPartial,
+    isBeforeFirstSession: isBeforeFirstSession,
   );
 }
 
@@ -140,9 +150,17 @@ List<WeekLoad> weeklyTrainingLoad(
     sessionsByWeek[weekStartOf(session.startedAt)]?.add(session);
   }
 
+  final firstSession = chronological(sessions).firstOrNull;
+  final firstWeekStart = firstSession == null ? null : weekStartOf(firstSession.startedAt);
+
   return [
     for (final start in bucketStarts)
-      _buildWeekLoad(start, sessionsByWeek[start]!, isPartial: start == currentWeekStart),
+      _buildWeekLoad(
+        start,
+        sessionsByWeek[start]!,
+        isPartial: start == currentWeekStart,
+        isBeforeFirstSession: firstWeekStart == null || start.isBefore(firstWeekStart),
+      ),
   ];
 }
 
@@ -150,8 +168,9 @@ enum LoadBand { light, typical, heavy, unknown }
 
 /// One category's current-week load against its trailing baseline.
 /// [trailingMean] and a real [band] require at least two completed prior
-/// weeks of data; below that the band is [LoadBand.unknown] and the mean is
-/// null rather than a guess from a single noisy week.
+/// weeks since the first logged session; below that the band is
+/// [LoadBand.unknown] and the mean is null rather than a guess from a single
+/// noisy week.
 class CategoryLoadComparison {
   final String category;
   final int workingSets;
@@ -197,7 +216,9 @@ CategoryLoadComparison _compareCategory(String category, WeekLoad current, List<
 /// Compares [weeks]' last entry (the current week, in progress) against the
 /// trailing mean of up to [trailingWeeks] prior *completed* weeks — the
 /// in-progress week is never part of its own baseline, or every Wednesday
-/// would read "light". Covers every category seen in either the current week
+/// would read "light". Weeks before the first logged session are left out,
+/// or a new user's first weeks would all read "heavy"; a week skipped after
+/// that counts as zero. Covers every category seen in either the current week
 /// or the trailing window, so a muscle group trained regularly but skipped
 /// this week still shows up (at zero) rather than silently disappearing.
 List<CategoryLoadComparison> compareToTrailing(
@@ -206,7 +227,10 @@ List<CategoryLoadComparison> compareToTrailing(
 }) {
   if (weeks.isEmpty) return [];
   final current = weeks.last;
-  final completed = weeks.sublist(0, weeks.length - 1);
+  final completed = [
+    for (final w in weeks.take(weeks.length - 1))
+      if (!w.isBeforeFirstSession) w,
+  ];
   final trailing = completed.length > trailingWeeks
       ? completed.sublist(completed.length - trailingWeeks)
       : completed;

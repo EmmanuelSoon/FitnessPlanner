@@ -1,3 +1,5 @@
+import 'package:fitness_planner/domain/insights/volume_stats.dart' show weekStartOf;
+
 /// How far back an Insights chart or ledger looks. [all] has no fixed
 /// length — it's resolved against the user's actual history by
 /// [resolveWeeks].
@@ -14,10 +16,11 @@ const int _kMinWeeks = 8;
 const int _kMaxWeeks = 156;
 
 /// Resolves [window] to a concrete week count. The fixed windows are
-/// literal; [InsightsWindow.all] spans from the earliest of [dates] to
-/// [now], rounded up to whole weeks and clamped to `[8, 156]` — the floor
-/// keeps a brand-new account from rendering a near-empty chart, and the
-/// ceiling keeps years of history from producing an unbounded scan.
+/// literal; [InsightsWindow.all] counts the Monday weeks from the earliest
+/// of [dates] to [now], including both, so the earliest date is never left
+/// out by its weekday. The count is clamped to `[8, 156]` — the floor keeps a
+/// brand-new account from rendering a near-empty chart, and the ceiling keeps
+/// years of history from producing an unbounded scan.
 int resolveWeeks(InsightsWindow window, List<DateTime> dates, DateTime now) {
   switch (window) {
     case InsightsWindow.eightWeeks:
@@ -29,11 +32,18 @@ int resolveWeeks(InsightsWindow window, List<DateTime> dates, DateTime now) {
     case InsightsWindow.all:
       if (dates.isEmpty) return _kMinWeeks;
       final earliest = dates.reduce((a, b) => a.isBefore(b) ? a : b);
-      final days = now.difference(earliest).inDays;
-      final weeks = (days / 7).ceil();
+      final weeks = _weeksBetween(weekStartOf(earliest), weekStartOf(now)) + 1;
       return weeks.clamp(_kMinWeeks, _kMaxWeeks);
   }
 }
+
+/// Whole weeks between two Mondays. Uses UTC dates, because a local week with
+/// a clock change isn't exactly seven days long.
+int _weeksBetween(DateTime from, DateTime to) =>
+    DateTime.utc(to.year, to.month, to.day)
+        .difference(DateTime.utc(from.year, from.month, from.day))
+        .inDays ~/
+    7;
 
 /// The bucketing a chart covering [weeks] should use.
 Bucketing bucketingFor(int weeks) => weeks <= 26 ? Bucketing.weekly : Bucketing.fourWeekly;

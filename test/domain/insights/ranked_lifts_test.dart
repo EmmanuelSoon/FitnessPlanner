@@ -133,7 +133,7 @@ void main() {
 
   group('windowStartFor', () {
     test('resolves to the same Monday-aligned cutoff rankedLiftsForWindow slices to', () {
-      // Same fixture as the rankedLiftsForWindow test above: an 8-week
+      // Same `now` and window as the 'Monday-aligned' test above: an 8-week
       // window's Monday-aligned cutoff for this `now` is Nov 17 2025, not
       // the raw day-count Nov 12 2025.
       final now = DateTime(2026, 1, 7);
@@ -144,9 +144,10 @@ void main() {
     });
 
     test('the all window reaches back to the earliest session', () {
+      // Wed Sep 10 2025 is in the week of Mon Sep 8.
       final start = windowStartFor(
         InsightsWindow.all,
-        [DateTime(2025, 12, 1), DateTime(2025, 9, 8)],
+        [DateTime(2025, 12, 1), DateTime(2025, 9, 10)],
         DateTime(2026, 1, 7),
       );
 
