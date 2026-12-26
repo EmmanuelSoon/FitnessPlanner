@@ -149,7 +149,9 @@ class _RunListScreenState extends ConsumerState<RunListScreen> {
     setState(() => _syncing = true);
     try {
       final added =
-          await ref.read(runsProvider.notifier).importFromHealthConnect();
+          await ref.read(runsProvider.notifier).importFromHealthConnect(
+                requestPermission: !silent,
+              );
 
       if (!mounted) return;
       // On silent sync (auto-open), skip the "already up to date" snackbar —

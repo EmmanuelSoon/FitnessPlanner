@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:health/health.dart';
 import '../domain/models/run_session.dart';
@@ -19,40 +20,42 @@ class HealthServiceException implements Exception {
 }
 
 class HealthService {
-  HealthService._();
-  static final instance = HealthService._();
+  HealthService._(this._health);
+  static final instance = HealthService._(Health());
 
-  // Data types we need for a running workout.
+  @visibleForTesting
+  HealthService.withHealth(this._health);
+
+  final Health _health;
+
+  // Data types we need for a running workout. Health Connect must have every
+  // one: a single unknown type makes the plugin refuse the whole request
+  // without asking. The last two are for a run's own distance and calories.
   static const _types = [
     HealthDataType.WORKOUT,
     HealthDataType.HEART_RATE,
-    HealthDataType.DISTANCE_WALKING_RUNNING,
-    HealthDataType.ACTIVE_ENERGY_BURNED,
     HealthDataType.STEPS,
+    HealthDataType.ACTIVE_ENERGY_BURNED,
+    HealthDataType.DISTANCE_DELTA,
+    HealthDataType.TOTAL_CALORIES_BURNED,
   ];
 
-  static const _permissions = [
-    HealthDataAccess.READ,
-    HealthDataAccess.READ,
-    HealthDataAccess.READ,
-    HealthDataAccess.READ,
-    HealthDataAccess.READ,
-  ];
+  static final _permissions = [for (final _ in _types) HealthDataAccess.READ];
 
   bool _configured = false;
 
   Future<void> _ensureConfigured() async {
     if (_configured) return;
-    await Health().configure();
+    await _health.configure();
     _configured = true;
   }
 
   /// Requests READ permissions for run-related health data.
-  /// Returns true if all permissions were granted.
+  /// Returns true if at least one permission was granted.
   Future<bool> requestAuthorization() async {
     await _ensureConfigured();
     try {
-      return await Health().requestAuthorization(
+      return await _health.requestAuthorization(
         _types,
         permissions: _permissions,
       );
@@ -66,7 +69,7 @@ class HealthService {
   Future<bool> hasPermissions() async {
     await _ensureConfigured();
     try {
-      return await Health().hasPermissions(_types, permissions: _permissions) ?? false;
+      return await _health.hasPermissions(_types, permissions: _permissions) ?? false;
     } catch (_) {
       return false;
     }
@@ -89,31 +92,36 @@ class HealthService {
     // hasPermissions() returns null (→ false) for READ-only on Android Health
     // Connect — the platform intentionally hides read-permission status for
     // privacy. Gating on it always re-triggers the consent flow. Instead, we
-    // fire requestAuthorization() to surface the dialog when truly needed but
-    // proceed regardless of its return value; the data fetch below is the
-    // real access test and will throw if permissions are genuinely missing.
+    // fire requestAuthorization() to surface the dialog when truly needed. It
+    // also returns false when the user closes that dialog after giving access
+    // earlier, so the data fetch below is the real access test.
     //
     // Pass [requestPermission] false when syncing on app resume: the consent
     // screen would itself resume the app and start another sync.
+    var granted = true;
     if (requestPermission) {
       try {
-        await requestAuthorization();
+        granted = await requestAuthorization();
       } catch (_) {}
     }
+    const noAccess = HealthServiceException(
+        'PlateUp can\'t read your runs. Allow access in Health Connect, then sync again.');
 
     final now = DateTime.now();
 
     // --- Fetch workouts ---
     List<HealthDataPoint> workoutPoints;
     try {
-      workoutPoints = await Health().getHealthDataFromTypes(
+      workoutPoints = await _health.getHealthDataFromTypes(
         types: [HealthDataType.WORKOUT],
         startTime: since,
         endTime: now,
       );
     } catch (e) {
+      if (!granted) throw noAccess;
       throw HealthServiceException('Failed to read workouts from Health Connect: $e');
     }
+    if (!granted && workoutPoints.isEmpty) throw noAccess;
 
     // Filter to RUNNING (outdoor and treadmill) activity types only.
     final runningPoints = workoutPoints.where((p) {
@@ -145,7 +153,7 @@ class HealthService {
             HealthDataType.STEPS,
             HealthDataType.ACTIVE_ENERGY_BURNED,
           ])
-            Health().getHealthDataFromTypes(
+            _health.getHealthDataFromTypes(
               types: [type],
               startTime: start,
               endTime: end,

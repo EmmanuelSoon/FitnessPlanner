@@ -1,20 +1,22 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:fitness_planner/data/run_repository.dart';
 import 'package:fitness_planner/domain/models/run_session.dart';
 import 'package:fitness_planner/presentation/run_detail_screen.dart';
-
 import 'package:fitness_planner/data/mesocycle_repository.dart';
 import 'package:fitness_planner/data/override_repository.dart';
 import 'package:fitness_planner/data/run_override_repository.dart';
 import 'package:fitness_planner/data/session_repository.dart';
 import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/services/notification_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../support/reminder_fakes.dart';
+
+import '../support/app_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
+import '../support/reminder_fakes.dart';
 
 void main() {
   late FakeRunRepository fakeRunRepo;
@@ -86,5 +88,65 @@ void main() {
 
     expect(fakeRunRepo.store.containsKey('r1'), isFalse);
     expect(find.byType(RunDetailScreen), findsNothing);
+  });
+
+  group('from another screen', () {
+    late AppFakes fakes;
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      fakes = AppFakes()..runs.store['r1'] = buildRunSession(id: 'r1');
+    });
+
+    Future<void> openDetail(WidgetTester tester) => pumpPushed(
+          tester,
+          RunDetailScreen(run: fakes.runs.store['r1']!),
+          container: fakes.container(),
+        );
+
+    Future<void> edit(WidgetTester tester, {String? distance, String? notes}) async {
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+      if (distance != null) {
+        await tester.enterText(find.byType(TextField).first, distance);
+      }
+      if (notes != null) {
+        await tester.ensureVisible(find.byType(TextField).last);
+        await tester.enterText(find.byType(TextField).last, notes);
+      }
+      await tester.ensureVisible(find.text('Save changes'));
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('shows an edit after it is saved', (tester) async {
+      await openDetail(tester);
+
+      await edit(tester, distance: '6.00');
+
+      expect(find.text('6.00 km', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('a second edit keeps the first one', (tester) async {
+      await openDetail(tester);
+
+      await edit(tester, distance: '6.00');
+      await edit(tester, notes: 'Windy');
+
+      expect(fakes.runs.store['r1']!.distanceMeters, 6000);
+    });
+
+    testWidgets('deleting closes the screen when rescheduling reminders fails', (tester) async {
+      fakes.notifications.error = Exception('reminders failed');
+      await openDetail(tester);
+
+      await tester.ensureVisible(find.text('Delete run'));
+      await tester.tap(find.text('Delete run'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('open'), findsOneWidget);
+    });
   });
 }
