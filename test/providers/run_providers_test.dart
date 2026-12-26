@@ -19,6 +19,7 @@ import 'package:fitness_planner/providers/run_providers.dart';
 import 'package:fitness_planner/providers/workout_providers.dart';
 import 'package:fitness_planner/services/notification_service.dart';
 
+import '../support/app_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 
@@ -81,7 +82,7 @@ void main() {
       notificationServiceProvider.overrideWithValue(mockNotificationService),
     ]);
 
-    // Warm up everything rescheduleNotifications reads synchronously, so
+    // Warm up everything rescheduling reads synchronously, so
     // the mutations below don't silently skip the reschedule.
     await container.read(reminderProvider.future);
     await container.read(activeMesoIdProvider.future);
@@ -112,6 +113,7 @@ void main() {
     await container.read(runsProvider.future);
 
     await container.read(runsProvider.notifier).saveRun(buildRunSession(id: 'r1'));
+    await pumpEventQueue(); // The reschedule finishes after the change.
 
     verifyRescheduled();
   });
@@ -131,7 +133,35 @@ void main() {
     await container.read(runsProvider.future);
 
     await container.read(runsProvider.notifier).deleteRun('r1');
+    await pumpEventQueue(); // The reschedule finishes after the change.
 
     verifyRescheduled();
+  });
+
+  group('when rescheduling reminders fails', () {
+    late AppFakes fakes;
+    late ProviderContainer container;
+
+    setUp(() {
+      fakes = AppFakes()
+        ..runs.store['r1'] = buildRunSession(id: 'r1')
+        ..notifications.error = Exception('reminders failed');
+      container = fakes.container();
+    });
+
+    test('saveRun() succeeds', () async {
+      await expectLater(
+        container.read(runsProvider.notifier).saveRun(buildRunSession(id: 'r2')),
+        completes,
+      );
+    });
+
+    test('deleteRun() succeeds', () async {
+      await expectLater(container.read(runsProvider.notifier).deleteRun('r1'), completes);
+    });
+
+    test('syncOnResume() succeeds', () async {
+      await expectLater(container.read(runsProvider.notifier).syncOnResume(), completes);
+    });
   });
 }

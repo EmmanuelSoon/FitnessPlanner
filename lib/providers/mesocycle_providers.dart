@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/mesocycle_repository.dart';
@@ -61,11 +62,17 @@ class MesocyclesNotifier extends AsyncNotifier<List<Mesocycle>> {
   Future<List<Mesocycle>> build() async =>
       ref.read(mesocycleRepositoryProvider).getAll();
 
-  Future<void> save(Mesocycle meso) async {
+  /// With [activate], also makes it the active mesocycle. It is stored first,
+  /// so a failed save leaves the active one as it was, and it is activated
+  /// before reminders are rescheduled, so they are for this mesocycle.
+  Future<void> save(Mesocycle meso, {bool activate = false}) async {
     await ref.read(mesocycleRepositoryProvider).save(meso);
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    if (activate) {
+      await ref.read(activeMesoIdProvider.notifier).setActive(meso.id);
+    }
+    _refreshReminders();
   }
 
   Future<void> delete(String id) async {
@@ -73,9 +80,29 @@ class MesocyclesNotifier extends AsyncNotifier<List<Mesocycle>> {
       await ref.read(activeMesoIdProvider.notifier).setActive(null);
     }
     await ref.read(mesocycleRepositoryProvider).delete(id);
+    await ref.read(overrideRepositoryProvider).clearMeso(id);
+    await ref.read(runOverrideRepositoryProvider).clearMeso(id);
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
+  }
+
+  // Turns every weekday with this workout into a rest day, in all mesocycles,
+  // and drops the day changes that set it.
+  Future<void> removeWorkout(String workoutId) async {
+    final repo = ref.read(mesocycleRepositoryProvider);
+    for (final meso in repo.getAll()) {
+      if (!meso.weekdayWorkouts.containsValue(workoutId)) continue;
+      await repo.save(meso.copyWith(weekdayWorkouts: {
+        for (final MapEntry(:key, :value) in meso.weekdayWorkouts.entries)
+          key: value == workoutId ? null : value,
+      }));
+    }
+    await ref.read(overrideRepositoryProvider).clearWorkout(workoutId);
+    ref.invalidateSelf();
+    ref.invalidate(overridesProvider);
+    await future;
+    _refreshReminders();
   }
 
   // Appends a CycleAdjustment, deduping any existing adjustment with the
@@ -94,14 +121,13 @@ class MesocyclesNotifier extends AsyncNotifier<List<Mesocycle>> {
         .save(meso.copyWith(adjustments: adjustments));
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
   }
 
-  // Public entry point used by widgets (WidgetRef.read cannot call the
-  // top-level rescheduleNotifications directly since Ref ≠ WidgetRef).
-  Future<void> reschedule() => _reschedule();
+  /// Reschedules reminders and reports a failure, for the reminder settings.
+  Future<void> reschedule() => ref.read(reminderSchedulerProvider).reschedule();
 
-  Future<void> _reschedule() => rescheduleNotifications(ref);
+  void _refreshReminders() => ref.read(reminderSchedulerProvider).refresh();
 }
 
 final mesocyclesProvider =
@@ -130,7 +156,7 @@ class OverridesNotifier extends AsyncNotifier<List<DayOverride>> {
     ));
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
   }
 
   Future<void> setRest(DateTime date) async {
@@ -143,7 +169,7 @@ class OverridesNotifier extends AsyncNotifier<List<DayOverride>> {
     ));
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
   }
 
   Future<void> clearOverride(DateTime date) async {
@@ -154,7 +180,7 @@ class OverridesNotifier extends AsyncNotifier<List<DayOverride>> {
         .clear(mesoId, normalizeDate(date));
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
   }
 
   // Moves [workoutId] from [from] to [to] by setting a rest override on [from]
@@ -177,10 +203,10 @@ class OverridesNotifier extends AsyncNotifier<List<DayOverride>> {
     ));
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
   }
 
-  Future<void> _reschedule() => rescheduleNotifications(ref);
+  void _refreshReminders() => ref.read(reminderSchedulerProvider).refresh();
 }
 
 final overridesProvider =
@@ -209,7 +235,7 @@ class RunOverridesNotifier extends AsyncNotifier<List<RunOverride>> {
     ));
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
   }
 
   Future<void> clearRun(DateTime date) async {
@@ -222,7 +248,7 @@ class RunOverridesNotifier extends AsyncNotifier<List<RunOverride>> {
     ));
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
   }
 
   Future<void> clearOverride(DateTime date) async {
@@ -233,7 +259,7 @@ class RunOverridesNotifier extends AsyncNotifier<List<RunOverride>> {
         .clear(mesoId, normalizeDate(date));
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
   }
 
   // Moves [run] from [from] to [to] by clearing the run on [from] and setting
@@ -255,19 +281,16 @@ class RunOverridesNotifier extends AsyncNotifier<List<RunOverride>> {
     ));
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
   }
 
-  Future<void> _reschedule() => rescheduleNotifications(ref);
+  void _refreshReminders() => ref.read(reminderSchedulerProvider).refresh();
 }
 
 final runOverridesProvider =
     AsyncNotifierProvider<RunOverridesNotifier, List<RunOverride>>(RunOverridesNotifier.new);
 
 // ─── Reminder rescheduling ────────────────────────────────────────────
-
-Future<void> rescheduleNotifications(Ref ref) =>
-    ref.read(reminderSchedulerProvider).reschedule();
 
 final reminderSchedulerProvider =
     Provider<ReminderScheduler>(ReminderScheduler.new);
@@ -280,6 +303,14 @@ class ReminderScheduler {
 
   final Ref _ref;
   Future<void>? _previous;
+
+  /// Reschedules in the background, for a change that is already stored: the
+  /// caller doesn't wait, and an error is only logged.
+  void refresh() {
+    unawaited(reschedule().catchError((Object e) {
+      debugPrint('Rescheduling reminders failed: $e');
+    }));
+  }
 
   Future<void> reschedule() {
     final next = _previous?.then((_) => _reschedule()) ?? _reschedule();

@@ -18,6 +18,7 @@ import 'domain/models/day_override.dart';
 import 'domain/models/run_override.dart';
 import 'domain/models/run_session.dart';
 import 'presentation/home_shell.dart';
+import 'providers/mesocycle_providers.dart';
 import 'providers/theme_provider.dart';
 import 'providers/run_providers.dart';
 import 'services/notification_service.dart';
@@ -63,6 +64,8 @@ class _FitnessPlannerAppState extends ConsumerState<FitnessPlannerApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Reminders are only scheduled a few weeks ahead, so extend them.
+    ref.read(reminderSchedulerProvider).refresh();
   }
 
   @override

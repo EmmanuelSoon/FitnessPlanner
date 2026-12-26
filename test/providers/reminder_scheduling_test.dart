@@ -98,6 +98,7 @@ void main() {
 
   test('saving a run before anything has loaded still reschedules with the saved settings', () async {
     await container.read(runsProvider.notifier).saveRun(buildRunSession());
+    await pumpEventQueue(); // The reschedule finishes after the change.
 
     final args = verify(() => notifications.rescheduleAll(
           meso: captureAny(named: 'meso'),
@@ -171,6 +172,7 @@ void main() {
     stubFetch(['hc_1']);
 
     await container.read(runsProvider.notifier).syncOnResume();
+    await pumpEventQueue(); // The reschedule finishes after the change.
 
     verifyInOrder([
       () => health.fetchRuns(since: any(named: 'since'),
@@ -189,6 +191,7 @@ void main() {
         )).thenThrow(const HealthServiceException('unavailable'));
 
     await container.read(runsProvider.notifier).syncOnResume();
+    await pumpEventQueue(); // The reschedule finishes after the change.
 
     verify(rescheduleCall).called(1);
   });
@@ -251,6 +254,7 @@ void main() {
     stubFetch(['hc_1']);
 
     await container.read(runsProvider.notifier).syncOnResume();
+    await pumpEventQueue(); // The reschedule finishes after the change.
 
     verify(rescheduleCall).called(1);
   });

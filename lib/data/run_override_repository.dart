@@ -22,6 +22,12 @@ class RunOverrideRepository {
 
   Future<void> clear(String mesoId, DateTime d) =>
       _box.delete(_key(mesoId, d));
+
+  /// Removes every override of the mesocycle.
+  Future<void> clearMeso(String mesoId) => _box.deleteAll([
+        for (final entry in _box.toMap().entries)
+          if (entry.value.mesocycleId == mesoId) entry.key,
+      ]);
 }
 
 final runOverrideRepositoryProvider = Provider<RunOverrideRepository>((ref) {

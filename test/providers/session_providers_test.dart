@@ -81,7 +81,7 @@ void main() {
       notificationServiceProvider.overrideWithValue(mockNotificationService),
     ]);
 
-    // Warm up everything rescheduleNotifications reads synchronously, so
+    // Warm up everything rescheduling reads synchronously, so
     // the mutations below don't silently skip the reschedule.
     await container.read(reminderProvider.future);
     await container.read(activeMesoIdProvider.future);
@@ -152,6 +152,7 @@ void main() {
     await container.read(sessionsProvider.future);
 
     await container.read(sessionsProvider.notifier).deleteSession('ws1');
+    await pumpEventQueue(); // The reschedule finishes after the change.
 
     verifyRescheduled();
   });

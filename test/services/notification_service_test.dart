@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:flutter/services.dart';
 
 import 'package:fitness_planner/domain/models/mesocycle.dart';
 import 'package:fitness_planner/domain/schedule/schedule_logic.dart';
@@ -90,5 +91,49 @@ void main() {
     await reschedule(enabled: false);
 
     verify(() => plugin.cancelAll()).called(1);
+  });
+
+  group('the time zone', () {
+    const channel = MethodChannel('flutter_timezone');
+
+    void phoneTimeZone(Object? Function() zone) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (_) async => zone());
+    }
+
+    List<String> scheduledZones() => verify(() => plugin.zonedSchedule(
+          id: any(named: 'id'),
+          title: any(named: 'title'),
+          body: any(named: 'body'),
+          scheduledDate: captureAny(named: 'scheduledDate'),
+          notificationDetails: any(named: 'notificationDetails'),
+          androidScheduleMode: any(named: 'androidScheduleMode'),
+        )).captured.map((d) => (d as tz.TZDateTime).location.name).toSet().toList();
+
+    setUp(TestWidgetsFlutterBinding.ensureInitialized);
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      tz.setLocalLocation(tz.UTC);
+    });
+
+    test('is read again at every reschedule', () async {
+      tz.setLocalLocation(tz.getLocation('Asia/Singapore'));
+      phoneTimeZone(() => 'Europe/London');
+
+      await reschedule();
+
+      expect(scheduledZones(), ['Europe/London']);
+    });
+
+    test('stays as it was when reading it fails', () async {
+      tz.setLocalLocation(tz.getLocation('Asia/Singapore'));
+      phoneTimeZone(() => throw PlatformException(code: 'failed'));
+
+      await reschedule();
+
+      expect(scheduledZones(), ['Asia/Singapore']);
+    });
   });
 }
