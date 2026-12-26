@@ -657,4 +657,33 @@ void main() {
       expect(find.textContaining('Could not save workout'), findsNothing);
     });
   });
+
+  group('the SUPERSET label', () {
+    Superset group(List<String> names) => Superset(
+          id: names.join(),
+          exercises: [
+            for (final name in names) Exercise(name: name, reps: 5, sets: 1, restTime: Duration.zero),
+          ],
+          sets: 1,
+          restAfterSet: Duration.zero,
+        );
+
+    Future<void> pumpGroups(WidgetTester tester, List<List<String>> groups) async {
+      await pumpSession(tester,
+          Workout(id: 'w1', name: 'Test', exercises: [for (final g in groups) group(g)]));
+      await skipCountdown(tester);
+    }
+
+    testWidgets('is not shown for single exercises with 0:00 rest', (tester) async {
+      await pumpGroups(tester, [['Squat'], ['Row']]);
+
+      expect(find.text('SUPERSET'), findsNothing);
+    });
+
+    testWidgets('is shown on the badge and the next-exercise hint inside a superset', (tester) async {
+      await pumpGroups(tester, [['Squat', 'Row']]);
+
+      expect(find.text('SUPERSET'), findsNWidgets(2));
+    });
+  });
 }

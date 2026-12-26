@@ -1,8 +1,8 @@
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPicker;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/presentation/create_workout.dart';
 import 'package:fitness_planner/presentation/widgets/create_workout/exercise_slot_card.dart';
 import 'package:fitness_planner/presentation/widgets/create_workout/icon_swatch.dart';
@@ -13,6 +13,7 @@ import 'package:fitness_planner/domain/models/superset.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
 import 'package:fitness_planner/domain/models/workout_icons.dart';
 
+import '../support/app_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/pump_app.dart';
 
@@ -109,16 +110,19 @@ Future<void> _openPreview(WidgetTester tester) async {
 }
 
 void main() {
+  late AppFakes fakes;
   late FakeWorkoutRepository fakeRepo;
 
   setUp(() {
-    fakeRepo = FakeWorkoutRepository();
+    SharedPreferences.setMockInitialValues({});
+    fakes = AppFakes();
+    fakeRepo = fakes.workouts;
   });
 
   Future<void> pumpCreateWorkout(WidgetTester tester, {Workout? existingWorkout}) => pumpApp(
         tester,
         CreateWorkoutScreen(existingWorkout: existingWorkout),
-        overrides: [workoutRepositoryProvider.overrideWithValue(fakeRepo)],
+        container: fakes.container(),
       );
 
   Future<Workout> saveFromPreview(WidgetTester tester) async {
@@ -491,6 +495,7 @@ void main() {
     await pumpCreateWorkout(
       tester,
       existingWorkout: _workout(
+        groups: [[_exercise('Squat', 6)]],
         warmup: [_timedExercise('Warm-up A', const Duration(seconds: 45))],
       ),
     );
@@ -506,11 +511,14 @@ void main() {
   testWidgets('a warm-up card switched to timed is saved with a duration', (tester) async {
     await pumpCreateWorkout(
       tester,
-      existingWorkout: _workout(warmup: [_exercise('Warm-up A', 5)]),
+      existingWorkout: _workout(
+        groups: [[_exercise('Squat', 6)]],
+        warmup: [_exercise('Warm-up A', 5)],
+      ),
     );
     await _expandWarmup(tester);
 
-    await tester.tap(find.text('🔢 Reps'));
+    await tester.tap(find.text('🔢 Reps').first);
     await tester.pumpAndSettle();
 
     final saved = await saveFromPreview(tester);
@@ -520,7 +528,10 @@ void main() {
   testWidgets('adding a warm-up exercise adds a blank timed card that can be named', (tester) async {
     await pumpCreateWorkout(
       tester,
-      existingWorkout: _workout(warmup: [_exercise('Warm-up A', 5)]),
+      existingWorkout: _workout(
+        groups: [[_exercise('Squat', 6)]],
+        warmup: [_exercise('Warm-up A', 5)],
+      ),
     );
     await _expandWarmup(tester);
 
@@ -623,7 +634,7 @@ void main() {
   });
 
   testWidgets('the chosen icon is highlighted and saved', (tester) async {
-    await pumpCreateWorkout(tester, existingWorkout: _workout());
+    await pumpCreateWorkout(tester, existingWorkout: _workout(groups: [[_exercise('Squat', 6)]]));
 
     await tester.tap(find.byIcon(Icons.bolt_rounded));
     await tester.pumpAndSettle();
@@ -662,5 +673,108 @@ void main() {
     expect(find.text('3 × 45s hold'), findsOneWidget);
     expect(find.text('45s'), findsNWidgets(3));
     expect(find.text(' reps'), findsNothing);
+  });
+
+  group('switching between timed and reps', () {
+    Future<void> tapChip(WidgetTester tester, String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('and back keeps the reps', (tester) async {
+      await pumpCreateWorkout(tester, existingWorkout: _workout(groups: [[_exercise('Squat', 6)]]));
+
+      await tapChip(tester, '🔢 Reps');
+      await tapChip(tester, '⏱ Timed');
+
+      expect(_repsFieldShowing('6'), findsOneWidget);
+    });
+
+    testWidgets('and back saves the reps', (tester) async {
+      await pumpCreateWorkout(tester, existingWorkout: _workout(groups: [[_exercise('Squat', 6)]]));
+
+      await tapChip(tester, '🔢 Reps');
+      await tapChip(tester, '⏱ Timed');
+      final saved = await saveFromPreview(tester);
+
+      expect(saved.exercises.single.exercises.single.reps, 6);
+    });
+
+    testWidgets('and back keeps the reps of a warm-up exercise', (tester) async {
+      await pumpCreateWorkout(
+        tester,
+        existingWorkout: _workout(
+          groups: [[_timedExercise('Plank', const Duration(seconds: 45))]],
+          warmup: [_exercise('Arm Circles', 15)],
+        ),
+      );
+      await _expandWarmup(tester);
+
+      await tapChip(tester, '🔢 Reps');
+      await tester.tap(find.text('⏱ Timed').first);
+      await tester.pumpAndSettle();
+
+      expect(_repsFieldShowing('15'), findsOneWidget);
+    });
+
+    testWidgets('keeps the duration while the warm-up section is opened', (tester) async {
+      await pumpCreateWorkout(
+        tester,
+        existingWorkout: _workout(groups: [[_timedExercise('Plank', const Duration(seconds: 45))]]),
+      );
+      await tapChip(tester, '⏱ Timed');
+
+      await _expandWarmup(tester);
+      await tapChip(tester, '🔢 Reps');
+
+      expect(find.text('0:45'), findsOneWidget);
+    });
+
+    testWidgets('keeps the duration when a long warm-up pushes the card off the screen', (tester) async {
+      await pumpCreateWorkout(
+        tester,
+        existingWorkout: _workout(
+          groups: [[_timedExercise('Plank', const Duration(seconds: 45))]],
+          warmup: [
+            for (var i = 0; i < 20; i++) _timedExercise('W$i', const Duration(seconds: 20)),
+          ],
+        ),
+      );
+      await tapChip(tester, '⏱ Timed');
+
+      await _expandWarmup(tester);
+      await tester.tap(find.byIcon(Icons.expand_less_rounded));
+      await tester.pumpAndSettle();
+      await tapChip(tester, '🔢 Reps');
+
+      expect(find.text('0:45'), findsOneWidget);
+    });
+  });
+
+  group('swapping a library exercise for Squat', () {
+    Future<void> swap(WidgetTester tester, {required String category}) async {
+      final bench = _exercise('Bench Press', 8)..category = category;
+      await pumpCreateWorkout(tester, existingWorkout: _workout(groups: [[bench]]));
+
+      await tester.tap(find.text('Bench Press'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Squat');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Squat').last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets("takes the new exercise's muscle group", (tester) async {
+      await swap(tester, category: 'Chest');
+
+      expect(find.text('Legs'), findsOneWidget);
+    });
+
+    testWidgets('keeps a muscle group the user chose', (tester) async {
+      await swap(tester, category: 'Arms');
+
+      expect(find.text('Arms'), findsOneWidget);
+    });
   });
 }

@@ -160,4 +160,37 @@ void main() {
       throwsA(isA<AssertionError>()),
     );
   });
+
+  for (final (metric, caption) in [
+    (LiftMetric.weighted, 'Estimated 1RM, top three sets averaged.'),
+    (LiftMetric.repsPerSet, 'Reps, top three sets averaged.'),
+    (LiftMetric.holdSeconds, 'Hold time, top three sets averaged.'),
+  ]) {
+    testWidgets('a ${metric.name} lift is captioned "$caption"', (tester) async {
+      final p = _progress();
+      await pumpDetail(
+        tester,
+        progress: LiftProgress(
+          exerciseName: p.exerciseName,
+          metric: metric,
+          startValue: p.startValue,
+          currentValue: p.currentValue,
+          absoluteDelta: p.absoluteDelta,
+          percentDelta: p.percentDelta,
+          percentPer30Days: p.percentPer30Days,
+          sessionCount: p.sessionCount,
+          excludedHighRepSessions: 0,
+          firstDate: p.firstDate,
+          lastDate: p.lastDate,
+          spanDays: p.spanDays,
+          bestDate: p.bestDate,
+          weeksSinceBest: p.weeksSinceBest,
+          isExtrapolated: p.isExtrapolated,
+          status: p.status,
+        ),
+      );
+
+      expect(find.text(caption), findsOneWidget);
+    });
+  }
 }

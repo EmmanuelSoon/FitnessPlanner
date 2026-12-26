@@ -67,12 +67,7 @@ class NotificationService {
     _initialized = true;
 
     tz.initializeTimeZones();
-    try {
-      final tzInfo = await FlutterTimezone.getLocalTimezone();
-      tz.setLocalLocation(tz.getLocation(tzInfo.identifier));
-    } catch (_) {
-      // Fall back to UTC if timezone detection fails.
-    }
+    await _updateTimeZone();
 
     const androidSettings = AndroidInitializationSettings('ic_launcher_foreground');
     await _plugin.initialize(
@@ -89,6 +84,16 @@ class NotificationService {
           description: 'Pre-workout reminders from PlateUp',
           importance: Importance.high,
         ));
+  }
+
+  // Keeps the last time zone if reading it fails (UTC before the first read).
+  Future<void> _updateTimeZone() async {
+    try {
+      final tzInfo = await FlutterTimezone.getLocalTimezone();
+      tz.setLocalLocation(tz.getLocation(tzInfo.identifier));
+    } catch (e) {
+      debugPrint('Reading the time zone failed: $e');
+    }
   }
 
   Future<bool> requestPermissions() async {
@@ -121,6 +126,8 @@ class NotificationService {
       await _plugin.cancelAll();
       return;
     }
+    // The phone may have changed time zone since the last reschedule.
+    await _updateTimeZone();
     // Leaves reminders already shown in the notification tray.
     await _plugin.cancelAllPendingNotifications();
 

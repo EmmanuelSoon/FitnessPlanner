@@ -2,7 +2,7 @@ import 'package:fitness_planner/domain/insights/volume_stats.dart' show weekBuck
 import 'package:fitness_planner/domain/models/run_session.dart';
 
 /// One calendar week's running activity. [avgPaceSecPerKm] is the week's
-/// total time over its total distance (not a mean of each run's own pace,
+/// total time over its total distance, for runs with a distance (not a mean of each run's own pace,
 /// which would weight a short run and a long one equally) — null when no
 /// distance was covered that week, since a pace with no distance behind it
 /// has no meaningful value to show.
@@ -48,6 +48,8 @@ List<WeekRunStats> weeklyRunStats(
 
     runCountByWeek[bucket] = runCountByWeek[bucket]! + 1;
     distanceByWeek[bucket] = distanceByWeek[bucket]! + run.distanceKm;
+    // A run without a distance has no pace, so its time isn't counted.
+    if (run.distanceMeters <= 0) continue;
     durationSecondsByWeek[bucket] = durationSecondsByWeek[bucket]! + run.duration.inSeconds;
   }
 

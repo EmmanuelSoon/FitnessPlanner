@@ -20,7 +20,7 @@ class SessionsNotifier extends AsyncNotifier<List<WorkoutSession>> {
     await ref.read(sessionRepositoryProvider).save(session);
     ref.invalidateSelf();
     unawaited(_logReload());
-    unawaited(_reschedule());
+    _refreshReminders();
   }
 
   // Reloads now rather than on the next read, which would still get the old
@@ -37,16 +37,9 @@ class SessionsNotifier extends AsyncNotifier<List<WorkoutSession>> {
     await ref.read(sessionRepositoryProvider).delete(id);
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
   }
 
-  // Logged sessions decide whether today's reminder is still needed. They're
-  // already stored or deleted by now, so a reminder error is only logged.
-  Future<void> _reschedule() async {
-    try {
-      await rescheduleNotifications(ref);
-    } catch (e) {
-      debugPrint('Rescheduling reminders failed: $e');
-    }
-  }
+  // Logged sessions decide whether today's reminder is still needed.
+  void _refreshReminders() => ref.read(reminderSchedulerProvider).refresh();
 }

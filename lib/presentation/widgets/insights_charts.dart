@@ -32,6 +32,15 @@ String liftValueSuffix(LiftMetric metric) {
   }
 }
 
+/// How a lift's values are measured, for a caption. Null = lifts with
+/// different metrics.
+String liftValueCaption(LiftMetric? metric) => switch (metric) {
+      LiftMetric.weighted => 'Estimated 1RM, top three sets averaged',
+      LiftMetric.repsPerSet => 'Reps, top three sets averaged',
+      LiftMetric.holdSeconds => 'Hold time, top three sets averaged',
+      null => 'Top three sets averaged',
+    };
+
 /// A lift's percent-change label: "held" while stalled, a signed percent
 /// otherwise, or blank when there's no comparison to show at all (fewer
 /// than two logged points) — never a fabricated "+0.0%" standing in for

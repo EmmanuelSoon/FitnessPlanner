@@ -60,4 +60,43 @@ void main() {
 
     expect(repository.get(override.mesocycleId, override.date), isNull);
   });
+
+  test('clearMeso() removes every override of that mesocycle', () async {
+    await repository.save(buildDayOverride(mesocycleId: 'm1', date: DateTime(2026, 1, 6)));
+    await repository.save(buildDayOverride(mesocycleId: 'm1', date: DateTime(2026, 1, 7)));
+
+    await repository.clearMeso('m1');
+
+    expect(repository.forMeso('m1'), isEmpty);
+  });
+
+  test("clearMeso() keeps other mesocycles' overrides, also when an id starts the same", () async {
+    await repository.save(buildDayOverride(mesocycleId: 'm1'));
+    await repository.save(buildDayOverride(mesocycleId: 'm10'));
+
+    await repository.clearMeso('m1');
+
+    expect(repository.forMeso('m10'), hasLength(1));
+  });
+
+  test('clearWorkout() removes the days set to that workout in every mesocycle', () async {
+    for (final meso in ['m1', 'm2']) {
+      await repository.save(buildDayOverride(
+          mesocycleId: meso, kind: OverrideKind.setWorkout, workoutId: 'w1'));
+    }
+
+    await repository.clearWorkout('w1');
+
+    expect(box.values, isEmpty);
+  });
+
+  test('clearWorkout() keeps rest days and days set to other workouts', () async {
+    await repository.save(buildDayOverride(date: DateTime(2026, 1, 6)));
+    await repository.save(buildDayOverride(
+        date: DateTime(2026, 1, 7), kind: OverrideKind.setWorkout, workoutId: 'w2'));
+
+    await repository.clearWorkout('w1');
+
+    expect(box.values.map((o) => o.workoutId), [null, 'w2']);
+  });
 }

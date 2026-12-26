@@ -236,7 +236,11 @@ class _Body extends StatelessWidget {
             small: true,
           ),
           const SizedBox(height: 22),
-          VerdictSection(verdict: computeVerdict(rankedLifts), window: window),
+          VerdictSection(
+            verdict: computeVerdict(rankedLifts),
+            window: window,
+            metrics: {for (final lift in rankedLifts) lift.metric},
+          ),
           const SizedBox(height: 22),
           const InsightsSectionLabel('Lift ledger'),
           const SizedBox(height: 10),
@@ -297,7 +301,7 @@ class _Body extends StatelessWidget {
             ),
             const SizedBox(height: 10),
           ],
-          PaceTrendCard(weeks: paceWeeks),
+          PaceTrendCard(weeks: paceWeeks, runType: selectedRunType),
         ],
         const SizedBox(height: 22),
         InsightsRowLink(

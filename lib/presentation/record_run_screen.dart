@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fitness_planner/domain/format.dart';
 import 'package:fitness_planner/domain/models/run_session.dart';
 import 'package:fitness_planner/providers/run_providers.dart';
 import 'package:fitness_planner/presentation/widgets/app_widgets.dart';
@@ -50,6 +51,10 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen> {
 
   bool _saving = false;
 
+  // Shared by every save attempt: a retry overwrites instead of duplicating.
+  late final String _id = widget.existingRun?.id ??
+      DateTime.now().microsecondsSinceEpoch.toString();
+
   @override
   void initState() {
     super.initState();
@@ -76,8 +81,9 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen> {
       _runType = existing.runType;
     } else {
       final now = DateTime.now();
-      _date = widget.initialDate ??
-          DateTime(now.year, now.month, now.day);
+      final today = DateTime(now.year, now.month, now.day);
+      final initial = widget.initialDate ?? today;
+      _date = initial.isAfter(today) ? today : initial;
       _time = TimeOfDay.fromDateTime(now);
       // Prefill from a planned run target when provided.
       if (widget.initialRunType != null) _runType = widget.initialRunType!;
@@ -111,14 +117,14 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen> {
     final totalSecs =
         _durationHours * 3600 + _durationMinutes * 60 + _durationSeconds;
     if (totalSecs == 0) return '--:--';
-    final secsPerKm = totalSecs / km;
-    final m = (secsPerKm ~/ 60);
-    final s = (secsPerKm % 60).round();
-    return '$m:${s.toString().padLeft(2, '0')}';
+    return formatClock((totalSecs / km).round());
   }
 
   // ─── Validation & save ────────────────────────────────────────────────
   Future<void> _save() async {
+    // A second tap can arrive before the disabled button is drawn.
+    if (_saving) return;
+
     // Validate distance
     final km = double.tryParse(_distanceCtrl.text);
     if (km == null || km <= 0) {
@@ -150,8 +156,7 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen> {
 
       final existing = widget.existingRun;
       final run = RunSession(
-        id: existing?.id ??
-            DateTime.now().microsecondsSinceEpoch.toString(),
+        id: _id,
         startedAt: startedAt,
         endedAt: endedAt,
         distanceMeters: km * 1000,
@@ -168,8 +173,11 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen> {
 
       await ref.read(runsProvider.notifier).saveRun(run);
       if (mounted) Navigator.pop(context);
-    } finally {
-      if (mounted) setState(() => _saving = false);
+    } catch (e) {
+      debugPrint('Saving the run failed: $e');
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _showError('Could not save run. Please try again.');
     }
   }
 
@@ -238,11 +246,13 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen> {
                           c: c,
                           isDark: theme.isDark,
                           onTap: () async {
+                            final now = DateTime.now();
                             final picked = await showDatePicker(
                               context: context,
-                              initialDate: _date,
+                              // A stored run can have a future date.
+                              initialDate: _date.isAfter(now) ? now : _date,
                               firstDate: DateTime(2020),
-                              lastDate: DateTime.now(),
+                              lastDate: now,
                             );
                             if (picked != null) {
                               setState(() => _date = picked);

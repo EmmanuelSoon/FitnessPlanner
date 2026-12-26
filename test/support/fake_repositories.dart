@@ -54,12 +54,18 @@ class FakeSessionRepository implements SessionRepository {
 
 class FakeMesocycleRepository implements MesocycleRepository {
   final Map<String, Mesocycle> store = {};
+  bool failSaves = false;
+  Duration saveDelay = Duration.zero;
 
   @override
   List<Mesocycle> getAll() => store.values.toList();
 
   @override
-  Future<void> save(Mesocycle m) async => store[m.id] = m;
+  Future<void> save(Mesocycle m) async {
+    if (saveDelay > Duration.zero) await Future<void>.delayed(saveDelay);
+    if (failSaves) throw Exception('save failed');
+    store[m.id] = m;
+  }
 
   @override
   Future<void> delete(String id) async => store.remove(id);
@@ -82,6 +88,14 @@ class FakeOverrideRepository implements OverrideRepository {
   @override
   Future<void> clear(String mesoId, DateTime d) async =>
       store.remove(_dayKey(mesoId, d));
+
+  @override
+  Future<void> clearMeso(String mesoId) async =>
+      store.removeWhere((_, o) => o.mesocycleId == mesoId);
+
+  @override
+  Future<void> clearWorkout(String workoutId) async =>
+      store.removeWhere((_, o) => o.workoutId == workoutId);
 }
 
 class FakeRunOverrideRepository implements RunOverrideRepository {
@@ -101,10 +115,16 @@ class FakeRunOverrideRepository implements RunOverrideRepository {
   @override
   Future<void> clear(String mesoId, DateTime d) async =>
       store.remove(_dayKey(mesoId, d));
+
+  @override
+  Future<void> clearMeso(String mesoId) async =>
+      store.removeWhere((_, o) => o.mesocycleId == mesoId);
 }
 
 class FakeRunRepository implements RunRepository {
   final Map<String, RunSession> store = {};
+  bool failBeforeStoring = false;
+  bool failAfterStoring = false;
 
   @override
   List<RunSession> getAll() {
@@ -126,7 +146,11 @@ class FakeRunRepository implements RunRepository {
   bool exists(String id) => store.containsKey(id);
 
   @override
-  Future<void> save(RunSession run) async => store[run.id] = run;
+  Future<void> save(RunSession run) async {
+    if (failBeforeStoring) throw Exception('save failed');
+    store[run.id] = run;
+    if (failAfterStoring) throw Exception('failed after storing');
+  }
 
   @override
   Future<void> delete(String id) async => store.remove(id);

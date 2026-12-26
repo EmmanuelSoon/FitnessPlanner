@@ -47,8 +47,8 @@ class _WarmupExerciseCardState extends State<WarmupExerciseCard> {
         e.timedDuration = _timedValue;
       } else {
         e.timedDuration = null;
-        _repsValue = 10;
-        e.reps = 10;
+        if (_repsValue == 0) _repsValue = 10; // It was timed when opened.
+        e.reps = _repsValue;
       }
     });
   }

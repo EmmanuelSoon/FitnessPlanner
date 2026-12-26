@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+
 import 'package:fitness_planner/domain/models/exercise.dart';
 import 'package:fitness_planner/domain/models/superset.dart';
 
@@ -117,6 +118,28 @@ void main() {
       expect(superset.exercises, [legacy]);
       expect(superset.sets, 4);
       expect(superset.restAfterSet, const Duration(seconds: 150));
+    });
+  });
+
+  group('generateSlots marks supersets', () {
+    Superset group(List<String> names, {Duration rest = Duration.zero}) => Superset(
+          exercises: [
+            for (final name in names) Exercise(name: name, reps: 5, sets: 1, restTime: Duration.zero),
+          ],
+          sets: 2,
+          restAfterSet: rest,
+        );
+
+    test('a single exercise without rest is not in a superset', () {
+      expect(group(['A']).generateSlots().map((s) => s.isInSuperset), [false, false]);
+    });
+
+    test('every exercise of a group is in a superset', () {
+      expect(group(['A', 'B']).generateSlots().map((s) => s.isInSuperset), everyElement(isTrue));
+    });
+
+    test('the last exercise of a round does not continue it, also without rest', () {
+      expect(group(['A', 'B']).generateSlots().map((s) => s.continuesRound), [true, false, true, false]);
     });
   });
 }

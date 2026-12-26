@@ -27,7 +27,11 @@ import 'package:fitness_planner/providers/reminder_provider.dart';
 import 'package:fitness_planner/providers/run_providers.dart';
 import 'package:fitness_planner/providers/workout_providers.dart';
 import 'package:fitness_planner/services/notification_service.dart';
+import 'package:fitness_planner/domain/models/workout_session.dart';
+import 'package:fitness_planner/presentation/widgets/month_grid.dart';
+import 'package:fitness_planner/presentation/widgets/session_breakdown.dart';
 
+import '../support/app_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
@@ -299,5 +303,238 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(RunDetailScreen), findsOneWidget);
+  });
+
+  group('with a fixed clock', () {
+    late AppFakes fakes;
+    late ProviderContainer container;
+    final monday = DateTime(2026, 1, 5, 10);
+
+    Future<void> pumpDay(WidgetTester tester) async {
+      container = fakes.container();
+      await container.read(activeMesoIdProvider.future);
+      await pumpApp(tester, const CalendarScreen(), container: container);
+    }
+
+    Future<void> tapDay(WidgetTester tester, int day) async {
+      final cell = find.descendant(of: find.byType(MonthGrid), matching: find.text('$day'));
+      await tester.ensureVisible(cell);
+      await tester.pumpAndSettle();
+      await tester.tap(cell);
+      await tester.pumpAndSettle();
+    }
+
+    Finder inSheet(String text) =>
+        find.descendant(of: find.byType(BottomSheet), matching: find.text(text));
+
+    void logSession(String id, String workoutId, String name, {int hour = 9}) {
+      final start = DateTime(2026, 1, 5, hour);
+      fakes.sessions.store[id] = WorkoutSession(
+        id: id,
+        workoutId: workoutId,
+        workoutName: name,
+        startedAt: start,
+        endedAt: start.add(const Duration(hours: 1)),
+        completed: true,
+        sets: buildWorkoutSession().sets,
+      );
+    }
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({'active_mesocycle_id': 'm1'});
+      fakes = AppFakes()
+        ..now = monday
+        ..workouts.store['w1'] = buildWorkout(id: 'w1', name: 'Push Day')
+        ..mesocycles.store['m1'] = buildMesocycle().copyWith(
+          weekdayWorkouts: {1: 'w1'},
+          weekdayRuns: {
+            for (var d = 1; d <= 7; d++)
+              d: const PlannedRun(type: RunType.easy, targetDistanceMeters: 5000),
+          },
+        );
+    });
+
+    group('after Sunday midnight', () {
+      setUp(() => fakes.now = DateTime(2026, 1, 11, 23));
+
+      Future<void> passMidnight(WidgetTester tester) async {
+        await pumpDay(tester);
+        fakes.now = DateTime(2026, 1, 12, 0, 10);
+      }
+
+      testWidgets('returning to the app shows the new week', (tester) async {
+        await passMidnight(tester);
+
+        await leaveAndResume(tester);
+
+        expect(find.text('WEEK 2 OF 4 · TRAINING'), findsOneWidget);
+      });
+
+      testWidgets('"Rest early" applies to the new week', (tester) async {
+        await passMidnight(tester);
+
+        await tester.tap(find.text('Rest early'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Start rest week'));
+        await tester.pumpAndSettle();
+
+        expect(fakes.mesocycles.store['m1']!.adjustments.single.effectiveDate, DateTime(2026, 1, 12));
+      });
+
+      testWidgets('"Adjust" applies to the new week', (tester) async {
+        await passMidnight(tester);
+
+        await tester.tap(find.text('Adjust'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Set week'));
+        await tester.pumpAndSettle();
+
+        expect(fakes.mesocycles.store['m1']!.adjustments.single.effectiveDate, DateTime(2026, 1, 12));
+      });
+
+      testWidgets('"Adjust" starts at the new week', (tester) async {
+        await passMidnight(tester);
+
+        await tester.tap(find.text('Adjust'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Set week'));
+        await tester.pumpAndSettle();
+
+        expect(fakes.mesocycles.store['m1']!.adjustments.single.targetCycleWeekIndex, 1);
+      });
+    });
+
+    group('after another workout on a scheduled day', () {
+      setUp(() => logSession('ws1', 'w2', 'Core'));
+
+      for (final action in [
+        'Start workout',
+        'Move to another date',
+        'Clear — make it a rest day',
+        'Log a run',
+      ]) {
+        testWidgets('the sheet still offers "$action"', (tester) async {
+          await pumpDay(tester);
+
+          await tapDay(tester, 5);
+
+          expect(inSheet(action), findsOneWidget);
+        });
+      }
+
+      testWidgets('the sheet names the scheduled workout', (tester) async {
+        await pumpDay(tester);
+
+        await tapDay(tester, 5);
+
+        expect(inSheet('Push Day'), findsOneWidget);
+      });
+
+      testWidgets('the sheet names the workout that was done', (tester) async {
+        await pumpDay(tester);
+
+        await tapDay(tester, 5);
+
+        expect(inSheet('Core'), findsOneWidget);
+      });
+
+      testWidgets('the grid names the workout that was done', (tester) async {
+        await pumpDay(tester);
+
+        expect(find.text('Core'), findsOneWidget);
+      });
+    });
+
+    group('after the scheduled workout and another one', () {
+      setUp(() {
+        logSession('ws1', 'w1', 'Push Day', hour: 8);
+        logSession('ws2', 'w2', 'Core', hour: 18);
+      });
+
+      testWidgets('the sheet no longer offers to start it', (tester) async {
+        await pumpDay(tester);
+
+        await tapDay(tester, 5);
+
+        expect(inSheet('Start workout'), findsNothing);
+      });
+
+      testWidgets('the sheet lists both sessions', (tester) async {
+        await pumpDay(tester);
+
+        await tapDay(tester, 5);
+
+        expect(
+          find.descendant(of: find.byType(BottomSheet), matching: find.byType(SessionBreakdown)),
+          findsNWidgets(2),
+        );
+      });
+
+      testWidgets('the grid names the scheduled one', (tester) async {
+        await pumpDay(tester);
+
+        expect(find.text('Core'), findsNothing);
+      });
+    });
+
+    testWidgets('one session of the scheduled workout is named once', (tester) async {
+      logSession('ws1', 'w1', 'Push Day');
+      await pumpDay(tester);
+
+      await tapDay(tester, 5);
+
+      expect(inSheet('Push Day'), findsOneWidget);
+    });
+
+    testWidgets('a plan with a deleted workout never shows its id', (tester) async {
+      fakes.workouts.store.clear();
+
+      await pumpDay(tester);
+
+      expect(find.text('w1'), findsNothing);
+    });
+
+    for (final label in ['Log a run', 'Log this run']) {
+      testWidgets('a future day does not offer "$label"', (tester) async {
+        await pumpDay(tester);
+
+        await tapDay(tester, 6);
+
+        expect(inSheet(label), findsNothing);
+      });
+
+      testWidgets('today offers "$label"', (tester) async {
+        await pumpDay(tester);
+
+        await tapDay(tester, 5);
+
+        expect(inSheet(label), findsOneWidget);
+      });
+    }
+
+    group('without a plan', () {
+      setUp(() {
+        SharedPreferences.setMockInitialValues({});
+        fakes.runs.store['r1'] = buildRunSession(); // Without one, only the empty state shows.
+      });
+
+      testWidgets('a day does not offer "Add a workout"', (tester) async {
+        await pumpDay(tester);
+
+        await tapDay(tester, 6);
+
+        expect(inSheet('Add a workout'), findsNothing);
+      });
+
+      testWidgets('a day offers to set up a plan', (tester) async {
+        await pumpDay(tester);
+
+        await tapDay(tester, 6);
+        await tester.tap(inSheet('Set up mesocycle'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(MesocycleSetupScreen), findsOneWidget);
+      });
+    });
   });
 }

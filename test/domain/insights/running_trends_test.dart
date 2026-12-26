@@ -175,4 +175,29 @@ void main() {
       expect(runTypesPresent(runs), [RunType.easy, RunType.tempo]);
     });
   });
+
+  group('a week with a run without a distance', () {
+    WeekRunStats week() => weeklyRunStats([
+          _run(
+            id: 'r1',
+            startedAt: DateTime(2026, 3, 9),
+            duration: const Duration(minutes: 25),
+            distanceMeters: 5000,
+          ),
+          _run(
+            id: 'r2',
+            startedAt: DateTime(2026, 3, 10),
+            duration: const Duration(minutes: 30),
+            distanceMeters: 0,
+          ),
+        ], weeks: 1, now: DateTime(2026, 3, 11)).single;
+
+    test('leaves its time out of the pace', () {
+      expect(week().avgPaceSecPerKm, 300);
+    });
+
+    test('still counts the run', () {
+      expect(week().runCount, 2);
+    });
+  });
 }

@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
+import 'package:fitness_planner/providers/clock_provider.dart';
 import 'package:fitness_planner/providers/workout_providers.dart';
 import 'package:fitness_planner/presentation/create_workout.dart';
 import 'package:fitness_planner/presentation/workout_start_preview_screen.dart';
 import 'package:fitness_planner/presentation/widgets/app_widgets.dart';
 import 'package:fitness_planner/presentation/widgets/appearance_picker.dart';
+import 'package:fitness_planner/presentation/widgets/rebuild_on_resume.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
 
 class WorkoutListScreen extends ConsumerWidget {
@@ -45,16 +47,23 @@ class WorkoutListScreen extends ConsumerWidget {
 }
 
 // ─── Workout list (non-empty) ──────────────────────────────────────────
-class _WorkoutList extends ConsumerWidget {
+class _WorkoutList extends ConsumerStatefulWidget {
   final List<Workout> workouts;
   const _WorkoutList({required this.workouts});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_WorkoutList> createState() => _WorkoutListState();
+}
+
+class _WorkoutListState extends ConsumerState<_WorkoutList>
+    with RebuildOnResume {
+  @override
+  Widget build(BuildContext context) {
+    final workouts = widget.workouts;
     final theme = AppThemeData.of(context);
     final c = theme.c;
 
-    final now = DateTime.now();
+    final now = ref.read(clockProvider)();
     final weekday = _weekdayName(now.weekday);
     final dateLabel =
         '$weekday · ${_monthName(now.month)} ${now.day}';
@@ -313,6 +322,9 @@ class _DeleteSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = AppThemeData.of(context);
     final c = theme.c;
+    final count =
+        workout.exercises.fold(0, (sum, s) => sum + s.exercises.length);
+    final exercises = '$count ${count == 1 ? 'exercise' : 'exercises'}';
 
     return Container(
       decoration: BoxDecoration(
@@ -354,7 +366,7 @@ class _DeleteSheet extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            'This workout and its ${workout.exercises.length} exercises will be permanently removed from this device.',
+            'This workout and its $exercises will be permanently deleted from this device and removed from your plan.',
             style: bodyStyle(
               fontSize: 14,
               color: c.inkDim,

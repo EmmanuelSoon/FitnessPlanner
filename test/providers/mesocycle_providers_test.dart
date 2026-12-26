@@ -21,7 +21,9 @@ import 'package:fitness_planner/providers/mesocycle_providers.dart';
 import 'package:fitness_planner/providers/reminder_provider.dart';
 import 'package:fitness_planner/providers/workout_providers.dart';
 import 'package:fitness_planner/services/notification_service.dart';
+import 'package:fitness_planner/domain/schedule/schedule_logic.dart';
 
+import '../support/app_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 
@@ -94,7 +96,7 @@ void main() {
       notificationServiceProvider.overrideWithValue(mockNotificationService),
     ]);
 
-    // Warm up everything rescheduleNotifications reads synchronously, so
+    // Warm up everything rescheduling reads synchronously, so
     // mutation calls below don't silently skip the reschedule.
     await container.read(reminderProvider.future);
     await container.read(activeMesoIdProvider.future);
@@ -131,6 +133,7 @@ void main() {
   group('MesocyclesNotifier', () {
     test('save() adds the mesocycle and triggers a reschedule', () async {
       await container.read(mesocyclesProvider.notifier).save(buildMesocycle(id: 'm1'));
+      await pumpEventQueue(); // The reschedule finishes after the change.
 
       expect(fakeMesoRepo.store.containsKey('m1'), isTrue);
       expect(container.read(mesocyclesProvider).value?.map((m) => m.id), ['m1']);
@@ -140,9 +143,11 @@ void main() {
     test('delete() removes the mesocycle, clears the active id if it was active, and reschedules', () async {
       await container.read(mesocyclesProvider.notifier).save(buildMesocycle(id: 'm1'));
       await container.read(activeMesoIdProvider.notifier).setActive('m1');
+      await pumpEventQueue(); // The reschedule finishes after the change.
       clearInteractions(mockNotificationService);
 
       await container.read(mesocyclesProvider.notifier).delete('m1');
+      await pumpEventQueue(); // The reschedule finishes after the change.
 
       expect(fakeMesoRepo.store.containsKey('m1'), isFalse);
       expect(container.read(activeMesoIdProvider).value, isNull);
@@ -204,6 +209,7 @@ void main() {
 
     test('setWorkout() saves a setWorkout override and reschedules', () async {
       await container.read(overridesProvider.notifier).setWorkout(DateTime(2026, 1, 6), 'w1');
+      await pumpEventQueue(); // The reschedule finishes after the change.
 
       final stored = fakeOverrideRepo.get('m1', DateTime(2026, 1, 6));
       expect(stored?.kind, OverrideKind.setWorkout);
@@ -251,6 +257,7 @@ void main() {
 
     test('setRun() saves a setRun override and reschedules', () async {
       await container.read(runOverridesProvider.notifier).setRun(DateTime(2026, 1, 6), run);
+      await pumpEventQueue(); // The reschedule finishes after the change.
 
       final stored = fakeRunOverrideRepo.get('m1', DateTime(2026, 1, 6));
       expect(stored?.kind, RunOverrideKind.setRun);
@@ -286,13 +293,14 @@ void main() {
     });
   });
 
-  group('rescheduleNotifications done-checks', () {
+  group('rescheduling done-checks', () {
     final today = DateTime(2026, 1, 6);
     final yesterday = DateTime(2026, 1, 5);
 
     setUp(() async {
       await container.read(mesocyclesProvider.notifier).save(buildMesocycle(id: 'm1'));
       await container.read(activeMesoIdProvider.notifier).setActive('m1');
+      await pumpEventQueue(); // The reschedule finishes after the change.
       clearInteractions(mockNotificationService);
     });
 
@@ -374,6 +382,68 @@ void main() {
       final cb = await capture();
 
       expect(cb.runDone(yesterday), isFalse);
+    });
+  });
+
+  group('deleting a mesocycle', () {
+    setUp(() async {
+      for (final id in ['m1', 'm2']) {
+        fakeMesoRepo.store[id] = buildMesocycle(id: id);
+        await fakeOverrideRepo.save(buildDayOverride(mesocycleId: id));
+        await fakeRunOverrideRepo.save(buildRunOverride(mesocycleId: id));
+      }
+      await container.read(mesocyclesProvider.notifier).delete('m1');
+    });
+
+    test('removes its day changes', () {
+      expect(fakeOverrideRepo.forMeso('m1'), isEmpty);
+    });
+
+    test('removes its run changes', () {
+      expect(fakeRunOverrideRepo.forMeso('m1'), isEmpty);
+    });
+
+    test("keeps another mesocycle's day changes", () {
+      expect(fakeOverrideRepo.forMeso('m2'), hasLength(1));
+    });
+
+    test("keeps another mesocycle's run changes", () {
+      expect(fakeRunOverrideRepo.forMeso('m2'), hasLength(1));
+    });
+  });
+
+  group('when rescheduling reminders fails', () {
+    late AppFakes fakes;
+    late ProviderContainer container;
+    final day = DateTime(2026, 1, 6);
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({'active_mesocycle_id': 'm1'});
+      fakes = AppFakes()
+        ..mesocycles.store['m1'] = buildMesocycle()
+        ..notifications.error = Exception('reminders failed');
+      container = fakes.container();
+      await container.read(activeMesoIdProvider.future);
+      await container.read(mesocyclesProvider.future);
+    });
+
+    final changes = <String, Future<void> Function(ProviderContainer)>{
+      'saving a mesocycle': (c) =>
+          c.read(mesocyclesProvider.notifier).save(buildMesocycle(name: 'New name')),
+      'deleting a mesocycle': (c) => c.read(mesocyclesProvider.notifier).delete('m1'),
+      'changing the week': (c) => c
+          .read(mesocyclesProvider.notifier)
+          .appendAdjustment('m1', setCurrentWeekAdjustment(day, 1)),
+      'setting a workout': (c) => c.read(overridesProvider.notifier).setWorkout(day, 'w1'),
+      'setting a rest day': (c) => c.read(overridesProvider.notifier).setRest(day),
+      'moving a workout': (c) =>
+          c.read(overridesProvider.notifier).move(day, DateTime(2026, 1, 7), 'w1'),
+      'clearing a run': (c) => c.read(runOverridesProvider.notifier).clearRun(day),
+    };
+    changes.forEach((name, change) {
+      test('$name still succeeds', () async {
+        await expectLater(change(container), completes);
+      });
     });
   });
 }

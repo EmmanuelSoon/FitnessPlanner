@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fitness_planner/data/run_repository.dart';
 import 'package:fitness_planner/domain/models/run_session.dart';
 import 'package:fitness_planner/presentation/record_run_screen.dart';
 
+import '../support/app_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
@@ -104,5 +106,101 @@ void main() {
 
     expect(fakeRunRepo.store, hasLength(1));
     expect(fakeRunRepo.store.containsKey('r1'), isTrue);
+  });
+
+  group('saving', () {
+    late AppFakes fakes;
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      fakes = AppFakes();
+    });
+
+    Future<void> openFilledIn(WidgetTester tester) async {
+      await pumpPushed(
+        tester,
+        const RecordRunScreen(
+          initialDistanceMeters: 5000,
+          initialDuration: Duration(minutes: 30),
+        ),
+        container: fakes.container(),
+      );
+    }
+
+    Future<void> save(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Save run'));
+      await tester.tap(find.text('Save run'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('closes the screen when rescheduling reminders fails', (tester) async {
+      fakes.notifications.error = Exception('reminders failed');
+      await openFilledIn(tester);
+
+      await save(tester);
+
+      expect(find.text('open'), findsOneWidget);
+    });
+
+    testWidgets('says so when the run could not be stored', (tester) async {
+      fakes.runs.failBeforeStoring = true;
+      await openFilledIn(tester);
+
+      await save(tester);
+
+      expect(find.text('Could not save run. Please try again.'), findsOneWidget);
+    });
+
+    testWidgets('again after a failure stores one run', (tester) async {
+      fakes.runs.failAfterStoring = true;
+      await openFilledIn(tester);
+      await save(tester);
+      ScaffoldMessenger.of(tester.element(find.byType(RecordRunScreen))).clearSnackBars();
+      await tester.pumpAndSettle();
+      fakes.runs.failAfterStoring = false;
+
+      await save(tester);
+
+      expect(fakes.runs.store, hasLength(1));
+    });
+  });
+
+  group('the date', () {
+    Future<void> openDatePicker(WidgetTester tester) async {
+      await tester.tap(find.byIcon(Icons.calendar_today_outlined));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('of a new run is today at the latest', (tester) async {
+      final now = DateTime.now();
+      await pumpRecord(tester, initialDate: now.add(const Duration(days: 3)));
+
+      expect(find.textContaining(RegExp('^[A-Z][a-z]{2} ${now.day}, ${now.year}')), findsOneWidget);
+    });
+
+    testWidgets('picker opens for a run already stored on a future day', (tester) async {
+      await pumpRecord(
+        tester,
+        existingRun: buildRunSession(startedAt: DateTime.now().add(const Duration(days: 3))),
+      );
+
+      await openDatePicker(tester);
+
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+    });
+  });
+
+  testWidgets('the pace preview rounds up to a full minute', (tester) async {
+    await pumpApp(
+      tester,
+      const RecordRunScreen(
+        // 5 min 59.8 s per km.
+        initialDistanceMeters: 5000,
+        initialDuration: Duration(minutes: 29, seconds: 59),
+      ),
+      overrides: [runRepositoryProvider.overrideWithValue(fakeRunRepo)],
+    );
+
+    expect(find.textContaining('6:00', findRichText: true), findsOneWidget);
   });
 }

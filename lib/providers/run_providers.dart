@@ -17,7 +17,7 @@ class RunsNotifier extends AsyncNotifier<List<RunSession>> {
     await ref.read(runRepositoryProvider).save(run);
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
   }
 
   Future<void> deleteRun(String id) async {
@@ -25,7 +25,7 @@ class RunsNotifier extends AsyncNotifier<List<RunSession>> {
     await ref.read(runRepositoryProvider).delete(id);
     ref.invalidateSelf();
     await future;
-    await _reschedule();
+    _refreshReminders();
   }
 
   Future<int>? _import;
@@ -66,7 +66,7 @@ class RunsNotifier extends AsyncNotifier<List<RunSession>> {
       // Reminders must still be refreshed if Health Connect is unavailable.
     }
     // An import that added runs has already rescheduled.
-    if (added == 0) await _reschedule();
+    if (added == 0) _refreshReminders();
   }
 
   Future<int> _importRuns(bool requestPermission, Duration lookback) async {
@@ -90,7 +90,7 @@ class RunsNotifier extends AsyncNotifier<List<RunSession>> {
     if (added > 0) {
       ref.invalidateSelf();
       await future;
-      await _reschedule();
+      _refreshReminders();
     }
     return added;
   }
@@ -107,5 +107,5 @@ class RunsNotifier extends AsyncNotifier<List<RunSession>> {
   }
 
   // Logged runs decide whether today's reminder is still needed.
-  Future<void> _reschedule() => rescheduleNotifications(ref);
+  void _refreshReminders() => ref.read(reminderSchedulerProvider).refresh();
 }

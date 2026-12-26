@@ -18,6 +18,7 @@ import 'package:fitness_planner/providers/mesocycle_providers.dart';
 import 'package:fitness_planner/providers/reminder_provider.dart';
 import 'package:fitness_planner/services/notification_service.dart';
 
+import '../support/app_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/pump_app.dart';
 
@@ -148,6 +149,90 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(container.read(reminderProvider).value?.enabled, isFalse);
+    });
+  });
+
+  group('with recorded reschedules', () {
+    late AppFakes fakes;
+
+    Future<ProviderContainer> openSheet(WidgetTester tester, {required bool enabled}) async {
+      SharedPreferences.setMockInitialValues({'reminder_enabled': enabled});
+      final container = fakes.container();
+      await container.read(reminderProvider.future);
+      await pumpPushed(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showReminderPicker(context),
+              child: const Text('reminders'),
+            ),
+          ),
+        ),
+        container: container,
+      );
+      await tester.tap(find.text('reminders'));
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    setUp(() => fakes = AppFakes());
+
+    testWidgets('a double tap on Save closes only the sheet', (tester) async {
+      fakes.notifications.delay = const Duration(milliseconds: 100);
+      await openSheet(tester, enabled: true);
+
+      await tester.tap(find.text('Save'));
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.tap(find.text('Save'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      expect(find.text('reminders'), findsOneWidget);
+    });
+
+    testWidgets('a refused permission is explained inside the sheet', (tester) async {
+      fakes.notifications.grantsPermission = false;
+      await openSheet(tester, enabled: false);
+
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Enable notifications in system settings to use reminders.'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('after a refused permission, Save works again', (tester) async {
+      fakes.notifications.grantsPermission = false;
+      final container = await openSheet(tester, enabled: false);
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      fakes.notifications.grantsPermission = true;
+
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(reminderProvider).value!.enabled, isTrue);
+    });
+
+    testWidgets('a failed reschedule is explained inside the sheet', (tester) async {
+      fakes.notifications.error = Exception('reminders failed');
+      await openSheet(tester, enabled: true);
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Could not update reminders. Please try again.'), findsOneWidget);
     });
   });
 }

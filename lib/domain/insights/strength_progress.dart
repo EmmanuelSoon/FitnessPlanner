@@ -113,7 +113,8 @@ double? _valueFor(LiftMetric metric, LoggedSet set) {
     case LiftMetric.repsPerSet:
       return set.actualReps.toDouble();
     case LiftMetric.holdSeconds:
-      return (set.heldSeconds ?? 0).toDouble();
+      // Null for a set logged by reps, before the exercise became timed.
+      return set.heldSeconds?.toDouble();
   }
 }
 
@@ -148,7 +149,8 @@ Map<String, LiftSeries> allLiftSeries(List<WorkoutSession> sessions) {
         if (value != null) values.add(value);
       }
       if (values.isEmpty) {
-        excludedSessions++;
+        // Only weighted lifts have a rep limit.
+        if (metric == LiftMetric.weighted) excludedSessions++;
         continue;
       }
       values.sort((a, b) => b.compareTo(a));
@@ -219,7 +221,8 @@ LiftProgress? computeLiftProgress(
   }
 
   final eligible = series.where((p) => !excludedWeekStarts.contains(weekStartOf(p.date))).toList();
-  final endpointSource = eligible.isEmpty ? series : eligible;
+  // Comparing two endpoints needs at least two points.
+  final endpointSource = eligible.length < 2 ? series : eligible;
 
   // Window size is capped at 3 (the "top three sessions" convention used
   // elsewhere in this file) but also at half the eligible points, so a 2-

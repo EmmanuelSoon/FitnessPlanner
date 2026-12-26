@@ -1,24 +1,25 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fitness_planner/data/run_repository.dart';
 import 'package:fitness_planner/presentation/run_detail_screen.dart';
 import 'package:fitness_planner/presentation/run_list_screen.dart';
 import 'package:fitness_planner/services/health_service.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
-
 import 'package:fitness_planner/data/mesocycle_repository.dart';
 import 'package:fitness_planner/data/override_repository.dart';
 import 'package:fitness_planner/data/run_override_repository.dart';
 import 'package:fitness_planner/data/session_repository.dart';
 import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/services/notification_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../support/reminder_fakes.dart';
+
+import '../support/app_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
+import '../support/reminder_fakes.dart';
 
 class MockHealthService extends Mock implements HealthService {}
 
@@ -148,5 +149,29 @@ void main() {
     final headline = tester.widget<Text>(find.text('Runs'));
 
     expect(headline.style?.fontSize, kTextHeadline);
+  });
+
+  group('asking for Health Connect access', () {
+    late AppFakes fakes;
+
+    Future<void> pumpRuns(WidgetTester tester) =>
+        pumpApp(tester, const RunListScreen(), container: fakes.container());
+
+    setUp(() => fakes = AppFakes());
+
+    testWidgets('does not happen when the app opens', (tester) async {
+      await pumpRuns(tester);
+
+      expect(fakes.health.requestedPermission, [false]);
+    });
+
+    testWidgets('happens when Sync is tapped', (tester) async {
+      await pumpRuns(tester);
+
+      await tester.tap(find.byIcon(Icons.sync_rounded));
+      await tester.pumpAndSettle();
+
+      expect(fakes.health.requestedPermission.last, isTrue);
+    });
   });
 }

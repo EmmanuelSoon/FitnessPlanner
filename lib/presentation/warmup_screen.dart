@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:audioplayers/audioplayers.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:fitness_planner/domain/models/exercise.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
 import 'package:fitness_planner/presentation/workout_session_screen.dart';
 import 'package:fitness_planner/presentation/widgets/app_widgets.dart';
+import 'package:fitness_planner/services/beep_player.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
 
 class WarmupScreen extends StatefulWidget {
@@ -39,14 +39,13 @@ class _WarmupScreenState extends State<WarmupScreen> {
   bool _navigatedToWorkout = false;
 
   Timer? _timer;
-  AudioPlayer? _audioPlayer;
+  final _beep = BeepPlayer();
 
   List<Exercise> get _warmup => widget.workout.warmup;
 
   @override
   void initState() {
     super.initState();
-    _audioPlayer = AudioPlayer();
     WakelockPlus.enable();
     if (_warmup.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _goToWorkout());
@@ -58,7 +57,7 @@ class _WarmupScreenState extends State<WarmupScreen> {
   @override
   void dispose() {
     _timer?.cancel();
-    _audioPlayer?.dispose();
+    _beep.dispose();
     // Only release wakelock if we did not hand off to WorkoutSessionScreen.
     // When we do hand off, WorkoutSessionScreen.initState() has already called
     // WakelockPlus.enable() and owns the lock; disabling here would turn the
@@ -67,12 +66,7 @@ class _WarmupScreenState extends State<WarmupScreen> {
     super.dispose();
   }
 
-  Future<void> _playBeep() async {
-    try {
-      await _audioPlayer?.stop();
-      await _audioPlayer?.play(AssetSource('sounds/beep.wav'));
-    } catch (_) {}
-  }
+  void _playBeep() => _beep.play();
 
   void _startPreCountdown() {
     setState(() {

@@ -11,7 +11,7 @@ import 'package:fitness_planner/domain/models/workout_session.dart';
 
 /// One current-week bucket plus enough trailing weeks to compare against —
 /// "this week's sets" is always literally this week, independent of the
-/// ledger's own window selector above it.
+/// selected [InsightsWindow].
 const int _kWeeklyLoadWeeks = 5;
 
 /// The Insights screen's derived data, recomputed only when its input changes.
@@ -21,6 +21,9 @@ const int _kWeeklyLoadWeeks = 5;
 /// their data actually changes, so a mode/window toggle (which only changes
 /// the screen's own state) can reuse the cached derived data instead of
 /// re-scanning every session/run on every tap.
+///
+/// Values that depend on the date are also recomputed when it changes: the
+/// ranked lifts on a new day, and everything grouped by week in a new week.
 class InsightsCache {
   List<WorkoutSession>? _cachedSessions;
   List<RunSession>? _cachedRuns;

@@ -22,6 +22,19 @@ class OverrideRepository {
 
   Future<void> clear(String mesoId, DateTime d) =>
       _box.delete(_key(mesoId, d));
+
+  /// Removes every override of the mesocycle.
+  Future<void> clearMeso(String mesoId) =>
+      _deleteWhere((o) => o.mesocycleId == mesoId);
+
+  /// Removes every override that sets this workout, in any mesocycle.
+  Future<void> clearWorkout(String workoutId) =>
+      _deleteWhere((o) => o.workoutId == workoutId);
+
+  Future<void> _deleteWhere(bool Function(DayOverride) test) => _box.deleteAll([
+        for (final entry in _box.toMap().entries)
+          if (test(entry.value)) entry.key,
+      ]);
 }
 
 final overrideRepositoryProvider = Provider<OverrideRepository>((ref) {

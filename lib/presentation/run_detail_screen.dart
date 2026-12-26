@@ -7,6 +7,8 @@ import 'package:fitness_planner/presentation/widgets/app_widgets.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
 
 class RunDetailScreen extends ConsumerWidget {
+  /// The run as it was when this screen opened. The screen shows the stored
+  /// run with the same id, so edits appear.
   final RunSession run;
   const RunDetailScreen({super.key, required this.run});
 
@@ -57,6 +59,9 @@ class RunDetailScreen extends ConsumerWidget {
     final theme = AppThemeData.of(context);
     final c = theme.c;
     final isDark = theme.isDark;
+    // Not in the list while it loads, or just after deleting it.
+    final runs = ref.watch(runsProvider).value ?? const [];
+    final run = runs.where((r) => r.id == this.run.id).firstOrNull ?? this.run;
 
     return Scaffold(
       backgroundColor: c.bg,

@@ -1,26 +1,30 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/presentation/workout_list_screen.dart';
 import 'package:fitness_planner/presentation/widgets/app_widgets.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
 
+import '../support/app_fakes.dart';
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
 
 void main() {
+  late AppFakes fakes;
   late FakeWorkoutRepository fakeRepo;
 
   setUp(() {
-    fakeRepo = FakeWorkoutRepository();
+    SharedPreferences.setMockInitialValues({});
+    fakes = AppFakes();
+    fakeRepo = fakes.workouts;
   });
 
   Future<void> pumpList(WidgetTester tester) => pumpApp(
         tester,
         const WorkoutListScreen(),
-        overrides: [workoutRepositoryProvider.overrideWithValue(fakeRepo)],
+        container: fakes.container(),
       );
 
   testWidgets('shows the empty state and its create CTA when there are no workouts', (tester) async {
@@ -108,5 +112,36 @@ void main() {
     );
 
     expect(dateLabel.style?.fontSize, kTextLabel);
+  });
+
+  testWidgets('returning to the app the next day shows the new date', (tester) async {
+    fakeRepo.store['w1'] = buildWorkout();
+    await pumpList(tester);
+    fakes.now = fakes.now.add(const Duration(days: 1));
+
+    await leaveAndResume(tester);
+
+    expect(find.text('TUESDAY · JAN 6'), findsOneWidget);
+  });
+
+  group('the delete dialog', () {
+    Future<void> openDialog(WidgetTester tester) async {
+      fakeRepo.store['w1'] = buildWorkout(); // One group of two exercises.
+      await pumpList(tester);
+      await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('counts exercises, not groups', (tester) async {
+      await openDialog(tester);
+
+      expect(find.textContaining('its 2 exercises'), findsOneWidget);
+    });
+
+    testWidgets('says that the workout leaves the plan', (tester) async {
+      await openDialog(tester);
+
+      expect(find.textContaining('removed from your plan'), findsOneWidget);
+    });
   });
 }

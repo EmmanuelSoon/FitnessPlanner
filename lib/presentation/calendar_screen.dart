@@ -9,6 +9,7 @@ import '../domain/models/workout.dart';
 import '../domain/models/run_session.dart';
 import '../domain/models/workout_session.dart';
 import '../domain/schedule/schedule_logic.dart';
+import '../providers/clock_provider.dart';
 import '../providers/mesocycle_providers.dart';
 import '../providers/workout_providers.dart';
 import '../providers/run_providers.dart';
@@ -20,6 +21,7 @@ import 'mesocycle_setup_screen.dart';
 import 'workout_start_preview_screen.dart';
 import 'widgets/app_widgets.dart';
 import 'widgets/month_grid.dart';
+import 'widgets/rebuild_on_resume.dart';
 import 'widgets/reminder_picker.dart';
 import 'widgets/session_breakdown.dart';
 import 'widgets/workout_picker.dart';
@@ -31,19 +33,24 @@ class CalendarScreen extends ConsumerStatefulWidget {
   ConsumerState<CalendarScreen> createState() => _CalendarScreenState();
 }
 
-class _CalendarScreenState extends ConsumerState<CalendarScreen> {
+class _CalendarScreenState extends ConsumerState<CalendarScreen>
+    with RebuildOnResume {
   late DateTime _visibleMonth;
-  final _today = DateTime.now();
+
+  // Read each time: this screen stays open across midnight.
+  DateTime get _today => ref.read(clockProvider)();
 
   @override
   void initState() {
     super.initState();
-    _visibleMonth = DateTime(_today.year, _today.month);
+    final today = _today;
+    _visibleMonth = DateTime(today.year, today.month);
   }
 
   @override
   Widget build(BuildContext context) {
     final c = AppThemeData.of(context).c;
+    final today = _today;
     final meso = ref.watch(activeMesocycleProvider);
     final overrides = ref.watch(overridesProvider).asData?.value ?? [];
     final runOverrides = ref.watch(runOverridesProvider).asData?.value ?? [];
@@ -95,7 +102,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             if (meso != null)
               _WeekBanner(
                 meso: meso,
-                today: _today,
+                today: today,
                 onEarlyRest: () => _confirmEarlyRest(context, meso),
                 onAdjustWeek: () => _showSetCurrentWeekSheet(context, meso),
               ),
@@ -108,7 +115,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                           const SizedBox(height: 8),
                           MonthGrid(
                             month: _visibleMonth,
-                            today: _today,
+                            today: today,
                             meso: meso,
                             overrideForDate: (date) =>
                                 overrideMap[_dateKey(date)],
@@ -133,13 +140,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                                   hasRunOverride: runOverrideMap.containsKey(
                                     _dateKey(date),
                                   ),
-                                  sessionForDate: () {
-                                    final s =
-                                        workoutSessionsByDay[_dateKey(date)];
-                                    return (s == null || s.isEmpty)
-                                        ? null
-                                        : s.first;
-                                  }(),
+                                  sessionsForDate:
+                                      workoutSessionsByDay[_dateKey(date)] ??
+                                      [],
                                 ),
                           ),
                           const SizedBox(height: 32),
@@ -173,9 +176,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           ),
           Expanded(
             child: GestureDetector(
-              onTap: () => setState(
-                () => _visibleMonth = DateTime(_today.year, _today.month),
-              ),
+              onTap: () => setState(() {
+                final today = _today;
+                _visibleMonth = DateTime(today.year, today.month);
+              }),
               child: Center(
                 child: Text(
                   label,
@@ -235,11 +239,20 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     required List<RunSession> runsForDate,
     required PlannedRun? plannedRun,
     required bool hasRunOverride,
-    required WorkoutSession? sessionForDate,
+    required List<WorkoutSession> sessionsForDate,
   }) {
     final c = AppThemeData.of(context).c;
     final hasOverride = overrideMap.containsKey(_dateKey(date));
     final dateLabel = _formatDate(date);
+    // A session of another workout doesn't complete the scheduled one.
+    final scheduledSession = sessionsForDate
+        .where((s) => s.workoutId == workoutId)
+        .firstOrNull;
+    final scheduledDone = scheduledSession != null;
+    final isFuture = date.isAfter(_today);
+    final title = workoutId != null
+        ? (scheduledSession?.workoutName ?? workout?.name ?? 'Workout')
+        : (sessionsForDate.firstOrNull?.workoutName ?? 'Rest day');
 
     showModalBottomSheet(
       context: context,
@@ -291,10 +304,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      sessionForDate?.workoutName ??
-                          (workoutId != null
-                              ? (workout?.name ?? 'Workout')
-                              : 'Rest day'),
+                      title,
                       style: displayStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w500,
@@ -303,7 +313,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                       ),
                     ),
                     const SizedBox(height: 20),
-                    if (sessionForDate != null) ...[
+                    if (sessionsForDate.isNotEmpty) ...[
                       Text(
                         'COMPLETED',
                         style: bodyStyle(
@@ -314,9 +324,24 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      SessionBreakdown(sets: sessionForDate.sets),
-                      const SizedBox(height: 10),
-                    ] else if (workout != null) ...[
+                      for (final session in sessionsForDate) ...[
+                        if (sessionsForDate.length > 1 ||
+                            session.workoutName != title) ...[
+                          Text(
+                            session.workoutName,
+                            style: bodyStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: c.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                        ],
+                        SessionBreakdown(sets: session.sets),
+                        const SizedBox(height: 10),
+                      ],
+                    ],
+                    if (workout != null && !scheduledDone) ...[
                       AppButton(
                         label: 'Start workout',
                         icon: Icons.play_arrow_rounded,
@@ -335,7 +360,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                       const SizedBox(height: 10),
                     ],
                     if (workout != null) ...[
-                      if (sessionForDate == null) ...[
+                      if (!scheduledDone) ...[
                         AppButton(
                           label: 'Move to another date',
                           kind: ButtonKind.outline,
@@ -369,6 +394,17 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                           },
                         ),
                       ],
+                    ] else if (meso == null) ...[
+                      // A workout can only be put on a day of a plan.
+                      AppButton(
+                        label: 'Set up mesocycle',
+                        icon: Icons.add_rounded,
+                        full: true,
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _pushSetup(context, null);
+                        },
+                      ),
                     ] else ...[
                       AppButton(
                         label: 'Add a workout',
@@ -448,27 +484,29 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      AppButton(
-                        label: 'Log this run',
-                        icon: Icons.directions_run_rounded,
-                        full: true,
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => RecordRunScreen(
-                                initialDate: date,
-                                initialRunType: plannedRun.type,
-                                initialDistanceMeters:
-                                    plannedRun.targetDistanceMeters,
-                                initialDuration: plannedRun.targetDuration,
+                      if (!isFuture) ...[
+                        const SizedBox(height: 10),
+                        AppButton(
+                          label: 'Log this run',
+                          icon: Icons.directions_run_rounded,
+                          full: true,
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => RecordRunScreen(
+                                  initialDate: date,
+                                  initialRunType: plannedRun.type,
+                                  initialDistanceMeters:
+                                      plannedRun.targetDistanceMeters,
+                                  initialDuration: plannedRun.targetDuration,
+                                ),
                               ),
-                            ),
-                          );
-                        },
-                      ),
+                            );
+                          },
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       AppButton(
                         label: 'Move run to another date',
@@ -600,7 +638,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                         );
                       }),
                     ],
-                    if (sessionForDate == null) ...[
+                    if (!scheduledDone && !isFuture) ...[
                       const SizedBox(height: 10),
                       AppButton(
                         label: 'Log a run',

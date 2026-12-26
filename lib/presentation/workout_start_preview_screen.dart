@@ -5,7 +5,6 @@ import 'package:fitness_planner/domain/models/exercise.dart';
 import 'package:fitness_planner/domain/models/superset.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
 import 'package:fitness_planner/domain/models/workout_icons.dart';
-import 'package:fitness_planner/domain/models/workout_session.dart';
 import 'package:fitness_planner/domain/models/logged_set.dart';
 import 'package:fitness_planner/providers/session_providers.dart';
 import 'package:fitness_planner/presentation/warmup_screen.dart';
@@ -50,16 +49,10 @@ class _WorkoutStartPreviewScreenState
     super.initState();
 
     final sessions = ref.read(sessionsProvider).asData?.value ?? [];
-    WorkoutSession? lastSession;
-    for (final s in sessions) {
-      if (s.workoutId == widget.workout.id) {
-        lastSession = s;
-        break;
-      }
-    }
-
-    if (lastSession != null) {
-      for (final s in lastSession.sets.reversed) {
+    // Newest first. An exercise skipped last time shows an older session.
+    for (final session in sessions) {
+      if (session.workoutId != widget.workout.id) continue;
+      for (final s in session.sets.reversed) {
         if (!_isUsableLoggedSet(s)) continue;
         _lastSetByExerciseName.putIfAbsent(s.exerciseName, () => s);
       }

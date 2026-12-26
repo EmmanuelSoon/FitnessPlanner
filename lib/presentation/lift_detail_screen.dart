@@ -165,7 +165,7 @@ class _LiftDetailScreenState extends State<LiftDetailScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Estimated 1RM, top three sets averaged.',
+                    '${liftValueCaption(widget.progress.metric)}.',
                     style: bodyStyle(fontSize: 12, color: c.inkDim),
                   ),
                   const SizedBox(height: 16),

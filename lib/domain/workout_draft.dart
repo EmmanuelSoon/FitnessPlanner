@@ -139,6 +139,7 @@ class WorkoutDraft {
   /// The first problem that stops this from being saved, or null if it's ready.
   String? validationError() {
     if (name.trim().isEmpty) return 'Please enter a workout name';
+    if (exercises.isEmpty) return 'Please add at least one exercise';
     if (exercises.any((s) => s.exercises.any((e) => e.name.trim().isEmpty))) {
       return 'All exercises must have a name';
     }

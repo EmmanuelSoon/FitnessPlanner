@@ -270,6 +270,38 @@ void main() {
       expect(compareToTrailing(weeks).single.trailingMean, isNull);
     });
 
+    // Loads as the screen builds them: five weeks, the current one last.
+    CategoryLoadComparison chestComparison(List<int> trainedWeeks) => compareToTrailing(
+      weeklyTrainingLoad(
+        [
+          for (final n in trainedWeeks)
+            _session(id: 's$n', startedAt: _week(n), sets: [_set(exerciseName: 'Bench Press')]),
+        ],
+        weeks: 5,
+        now: _week(4),
+      ),
+    ).single;
+
+    test("a new user's first week is unknown, not heavy", () {
+      expect(chestComparison([4]).band, LoadBand.unknown);
+    });
+
+    test('one completed week since the first session is not enough to compare', () {
+      expect(chestComparison([3, 4]).band, LoadBand.unknown);
+    });
+
+    test('two completed weeks since the first session are compared without the weeks before it', () {
+      expect(chestComparison([2, 3, 4]).trailingMean, 1);
+    });
+
+    test('a skipped week after the first session still counts as zero', () {
+      expect(chestComparison([1, 2, 4]).trailingMean, closeTo(2 / 3, 1e-9));
+    });
+
+    test('weeks skipped since a first session before the window still count as zero', () {
+      expect(chestComparison([-3, 4]).trailingMean, 0);
+    });
+
     test('excludes the current partial week from the trailing mean', () {
       final weeks = [
         _weekLoadFor('Legs', 10, weekStart: _week(0)),
