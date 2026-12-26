@@ -1,5 +1,25 @@
 import 'exercise.dart';
 
+/// One set to perform in a workout session.
+class WorkoutSlot extends Exercise {
+  final bool isInSuperset;
+
+  /// The next slot is another exercise of the same round, without rest. Rest
+  /// time can't tell: a single exercise can have 0:00 rest too.
+  final bool continuesRound;
+
+  WorkoutSlot({
+    required super.name,
+    required super.reps,
+    required super.restTime,
+    super.weight,
+    super.timedDuration,
+    super.category,
+    required this.isInSuperset,
+    required this.continuesRound,
+  }) : super(sets: 1);
+}
+
 /// Groups one or more exercises performed back-to-back with a shared set count
 /// and a single rest period that fires only after the last exercise of each round.
 ///
@@ -28,19 +48,20 @@ class Superset {
   ///
   /// Example — 3 sets of [Bench, Fly] with 90 s rest:
   ///   Bench(rest=0) → Fly(rest=90s) → Bench(rest=0) → Fly(rest=90s) → …
-  List<Exercise> generateSlots() {
-    final result = <Exercise>[];
+  List<WorkoutSlot> generateSlots() {
+    final result = <WorkoutSlot>[];
     for (int round = 0; round < sets; round++) {
       for (int i = 0; i < exercises.length; i++) {
         final isLastInRound = i == exercises.length - 1;
-        result.add(Exercise(
+        result.add(WorkoutSlot(
           name: exercises[i].name,
           reps: exercises[i].reps,
-          sets: 1,
           restTime: isLastInRound ? restAfterSet : Duration.zero,
           weight: exercises[i].weight,
           timedDuration: exercises[i].timedDuration,
           category: exercises[i].category,
+          isInSuperset: isSuperset,
+          continuesRound: !isLastInRound,
         ));
       }
     }

@@ -342,4 +342,55 @@ void main() {
     expect(find.byIcon(Icons.favorite_rounded), findsWidgets);
     expect(find.byIcon(Icons.fitness_center_rounded), findsNothing);
   });
+
+  group('LAST TIME for an exercise skipped in the latest session', () {
+    LoggedSet logged(String name, {required int reps, bool skipped = false}) => LoggedSet(
+          exerciseName: name,
+          targetReps: 8,
+          targetWeight: 60,
+          actualReps: reps,
+          actualWeight: 60,
+          skipped: skipped,
+        );
+
+    void logSession(String id, int day, List<LoggedSet> sets, {String workoutId = 'w1'}) =>
+        fakeSessionRepo.store[id] = WorkoutSession(
+          id: id,
+          workoutId: workoutId,
+          workoutName: 'Push Day',
+          startedAt: DateTime(2026, 1, day),
+          endedAt: DateTime(2026, 1, day, 1),
+          completed: true,
+          sets: sets,
+        );
+
+    setUp(() => logSession('newest', 9, [
+          logged('Bench Press', reps: 7),
+          logged('Incline Fly', reps: 0, skipped: true),
+        ]));
+
+    testWidgets('comes from an older session of the same workout', (tester) async {
+      logSession('older', 5, [logged('Incline Fly', reps: 11)]);
+
+      await pumpPreview(tester, buildWorkout(id: 'w1'));
+
+      expect(find.text('11 × 60kg'), findsOneWidget);
+    });
+
+    testWidgets('does not replace newer values of other exercises', (tester) async {
+      logSession('older', 5, [logged('Bench Press', reps: 5), logged('Incline Fly', reps: 11)]);
+
+      await pumpPreview(tester, buildWorkout(id: 'w1'));
+
+      expect(find.text('7 × 60kg'), findsOneWidget);
+    });
+
+    testWidgets('does not come from another workout', (tester) async {
+      logSession('other', 5, [logged('Incline Fly', reps: 11)], workoutId: 'w2');
+
+      await pumpPreview(tester, buildWorkout(id: 'w1'));
+
+      expect(find.text('11 × 60kg'), findsNothing);
+    });
+  });
 }

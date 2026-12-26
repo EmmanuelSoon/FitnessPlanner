@@ -17,7 +17,7 @@ class Workout {
   }) : warmup = warmup ?? [];
 
   /// Flat ordered slot list used by the session screen and warm-up screen.
-  List<Exercise> generateWorkoutSequence() {
+  List<WorkoutSlot> generateWorkoutSequence() {
     return exercises.expand((s) => s.generateSlots()).toList();
   }
 

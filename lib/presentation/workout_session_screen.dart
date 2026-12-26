@@ -3,10 +3,9 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:audioplayers/audioplayers.dart';
 import 'package:vibration/vibration.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
-import 'package:fitness_planner/domain/models/exercise.dart';
+import 'package:fitness_planner/domain/models/superset.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
 import 'package:fitness_planner/domain/models/workout_session.dart';
 import 'package:fitness_planner/domain/models/logged_set.dart';
@@ -14,6 +13,7 @@ import 'package:fitness_planner/providers/session_providers.dart';
 import 'package:fitness_planner/presentation/widgets/app_widgets.dart';
 import 'package:fitness_planner/presentation/widgets/number_picker_sheet.dart';
 import 'package:fitness_planner/presentation/workout_complete_screen.dart';
+import 'package:fitness_planner/services/beep_player.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
 
 class WorkoutSessionScreen extends ConsumerStatefulWidget {
@@ -27,7 +27,7 @@ class WorkoutSessionScreen extends ConsumerStatefulWidget {
 
 class _WorkoutSessionScreenState
     extends ConsumerState<WorkoutSessionScreen> {
-  late final List<Exercise> _sequence;
+  late final List<WorkoutSlot> _sequence;
   late final DateTime _startedAt;
 
   int _index = 0;
@@ -55,7 +55,7 @@ class _WorkoutSessionScreenState
   bool _isCountingDown = false;
 
   // Audio (Item 2.2)
-  AudioPlayer? _audioPlayer;
+  final _beep = BeepPlayer();
 
   // Actual reps/weight for the current set, adjusted via scroll-wheel pickers.
   int _actualReps = 0;
@@ -77,7 +77,6 @@ class _WorkoutSessionScreenState
     _sequence = widget.workout.generateWorkoutSequence();
     _startedAt = DateTime.now();
     _prefillControllers();
-    _audioPlayer = AudioPlayer();
     WakelockPlus.enable(); // Item 2.1
     if (_sequence.isNotEmpty) {
       _startCountdown(); // Item 2.3
@@ -92,7 +91,7 @@ class _WorkoutSessionScreenState
     _holdTimer?.cancel();
     _elapsedTimer?.cancel();
     _countdownTimer?.cancel();
-    _audioPlayer?.dispose();
+    _beep.dispose();
     WakelockPlus.disable(); // Item 2.1
     super.dispose();
   }
@@ -188,12 +187,7 @@ class _WorkoutSessionScreenState
   }
 
   // ─── Sound & haptic helpers (Item 2.2) ───────────────────────────────
-  Future<void> _playBeep() async {
-    try {
-      await _audioPlayer?.stop();
-      await _audioPlayer?.play(AssetSource('sounds/beep.wav'));
-    } catch (_) {}
-  }
+  void _playBeep() => _beep.play();
 
   void _vibrate(int ms) {
     Vibration.vibrate(duration: ms).catchError((_) {});
@@ -787,8 +781,8 @@ class _WorkoutSessionScreenState
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    // Superset badge (shown when this exercise is part of a superset run)
-                    if (_currentExerciseIsInSuperset)
+                    // Superset badge
+                    if (_sequence[_index].isInSuperset)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: Container(
@@ -867,7 +861,7 @@ class _WorkoutSessionScreenState
                     ),
                     const SizedBox(height: 28),
                     if (nextEx != null)
-                      _sequence[_index].restTime == Duration.zero
+                      _sequence[_index].continuesRound
                           // Intra-superset: instant transition to next exercise
                           ? Row(
                               mainAxisAlignment:
@@ -977,17 +971,6 @@ class _WorkoutSessionScreenState
 
   int get _totalExercises =>
       _sequence.map((e) => e.name).toSet().length;
-
-  /// True when the current exercise is part of a superset run — either we just
-  /// came from an intra-superset instant transition, or we're about to do one.
-  bool get _currentExerciseIsInSuperset {
-    if (_index >= _sequence.length) return false;
-    final comingFromIntra =
-        _index > 0 && _sequence[_index - 1].restTime == Duration.zero;
-    final goingToIntra = _index < _sequence.length - 1 &&
-        _sequence[_index].restTime == Duration.zero;
-    return comingFromIntra || goingToIntra;
-  }
 
   // ─── Rest timer view ──────────────────────────────────────────────────
   Widget _buildRestView() {
