@@ -167,7 +167,7 @@ class _DayCell extends StatelessWidget {
       final ov = overrideForDate(date);
       workoutId = workoutIdForDate(meso!, ov, date);
       workoutName = workoutId != null
-          ? (workoutNames[workoutId] ?? workoutId)
+          ? (workoutNames[workoutId] ?? 'Workout')
           : null;
       isRest = isRestWeek(meso!, date);
     }
@@ -178,12 +178,13 @@ class _DayCell extends StatelessWidget {
     final hasWorkout = hasScheduledWorkout || hasCompletedWorkout;
     final hasRunActivity = runsForDay.isNotEmpty || plannedRun != null;
     final hasAnyActivity = hasWorkout || hasRunActivity;
-    workoutName ??= hasCompletedWorkout
-        ? sessionsForDay.first.workoutName
-        : null;
-    final markerIconKey = hasCompletedWorkout
-        ? workoutIcons[sessionsForDay.first.workoutId]
-        : (hasScheduledWorkout ? workoutIcons[workoutId] : null);
+    // The day shows what was done: the scheduled workout if that is done, else
+    // the first session.
+    final shownSession =
+        sessionsForDay.where((s) => s.workoutId == workoutId).firstOrNull ??
+        sessionsForDay.firstOrNull;
+    workoutName = shownSession?.workoutName ?? workoutName;
+    final markerIconKey = workoutIcons[shownSession?.workoutId ?? workoutId];
 
     Color cellBg;
     Color dayNumColor;
