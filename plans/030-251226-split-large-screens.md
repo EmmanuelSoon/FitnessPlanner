@@ -6,7 +6,7 @@
 - [x] PR 2: Fix double save and exit sheet in the workout session (#78, plan 029)
 - [x] PR 3: Move the create-workout widgets into their own files
 - [x] PR 4: Move the create-workout form logic into `WorkoutDraft`
-- [ ] PR 5: Move the insights logic into `domain/insights`
+- [x] PR 5: Move the insights logic into `domain/insights`
 - [ ] PR 6: Move the insights widgets into their own files
 - [ ] PR 7: Move the workout-session views into their own files
 - [ ] PR 8: Move the calendar sheets into their own files

@@ -319,3 +319,20 @@ List<LiftProgress> rankedLifts(
   });
   return results;
 }
+
+/// One pass over [sessions] collecting every non-skipped set logged for
+/// [exerciseName], keyed by session id — the lift detail screen's "sets
+/// behind this point" panel. Built lazily on tap rather than memoized
+/// per-exercise up front, since only one lift's sets are ever needed at a
+/// time.
+Map<String, List<LoggedSet>> setsForExercise(List<WorkoutSession> sessions, String exerciseName) {
+  final result = <String, List<LoggedSet>>{};
+  for (final session in sessions) {
+    final sets = [
+      for (final s in session.sets)
+        if (!s.skipped && s.exerciseName == exerciseName) s,
+    ];
+    if (sets.isNotEmpty) result[session.id] = sets;
+  }
+  return result;
+}
