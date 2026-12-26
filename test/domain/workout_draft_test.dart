@@ -282,10 +282,16 @@ void main() {
       expect(draftWith().validationError(), isNull);
     });
 
-    test('is null without any exercises or warm-up', () {
-      final draft = WorkoutDraft.from(_workout(groups: []));
+    test('is null without a warm-up', () {
+      final draft = WorkoutDraft.from(_workout(warmup: []));
 
       expect(draft.validationError(), isNull);
+    });
+
+    test('needs at least one exercise', () {
+      final draft = WorkoutDraft.from(_workout(groups: []));
+
+      expect(draft.validationError(), 'Please add at least one exercise');
     });
 
     test('a blank name counts as missing in all three checks', () {

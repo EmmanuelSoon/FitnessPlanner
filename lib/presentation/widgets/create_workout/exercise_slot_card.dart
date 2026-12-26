@@ -42,6 +42,8 @@ class _ExerciseSlotCardState extends State<ExerciseSlotCard> {
   // Whether the category was ever explicitly set by the user (via the
   // picker) rather than only auto-filled from a template — protects a
   // deliberate tag from being silently replaced by a later template pick.
+  // For a saved exercise that isn't stored, so a category other than the
+  // library's counts as set by the user.
   late bool _categoryOverridden;
 
   @override
@@ -52,7 +54,8 @@ class _ExerciseSlotCardState extends State<ExerciseSlotCard> {
     _weightValue = e.weight;
     _isTimed = e.timedDuration != null;
     _timedValue = e.timedDuration ?? const Duration(seconds: 30);
-    _categoryOverridden = e.category != null;
+    _categoryOverridden =
+        e.category != null && e.category != libraryCategoryOf(e.name);
   }
 
   void _applyTimedMutation(bool timed) {
@@ -63,8 +66,8 @@ class _ExerciseSlotCardState extends State<ExerciseSlotCard> {
       e.reps = 0;
     } else {
       e.timedDuration = null;
-      _repsValue = 10;
-      e.reps = 10;
+      if (_repsValue == 0) _repsValue = 10; // It was timed when opened.
+      e.reps = _repsValue;
     }
   }
 

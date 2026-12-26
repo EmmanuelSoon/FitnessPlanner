@@ -199,105 +199,108 @@ class _CreateWorkoutScreenState extends State<CreateWorkoutScreen> {
                   ),
                 ),
                 Expanded(
-                  child: ListView(
+                  // Not a ListView: the cards keep values that aren't in the
+                  // draft (e.g. the duration while an exercise uses reps), and a
+                  // ListView drops the cards that are off the screen.
+                  child: SingleChildScrollView(
                     controller: _scrollCtrl,
                     padding: const EdgeInsets.only(bottom: 110),
-                    children: [
-                      WorkoutDetailsFields(
-                        nameController: _nameCtrl,
-                        selectedIcon: _draft.icon,
-                        onIconSelected: (icon) =>
-                            setState(() => _draft.icon = icon),
-                      ),
-
-                      // ── Warm-up section ──────────────────────────
-                      // Two list items, not one: opening the list moves the
-                      // items below it, which resets the exercise cards' State.
-                      // One combined item would change that.
-                      WarmupHeader(
-                        count: _draft.warmup.length,
-                        isExpanded: _warmupExpanded,
-                        onTap: () =>
-                            setState(() => _warmupExpanded = !_warmupExpanded),
-                      ),
-                      if (_warmupExpanded)
-                        WarmupList(
-                          exercises: _draft.warmup,
-                          onAdd: () => setState(_draft.addWarmup),
-                          onRemove: (i) =>
-                              setState(() => _draft.removeWarmup(i)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        WorkoutDetailsFields(
+                          nameController: _nameCtrl,
+                          selectedIcon: _draft.icon,
+                          onIconSelected: (icon) =>
+                              setState(() => _draft.icon = icon),
                         ),
-                      const SizedBox(height: 18),
 
-                      // ── Main exercises section ────────────────────
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(kSpaceMd, 4, kSpaceMd, 10),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'EXERCISES',
-                              style: bodyStyle(
-                                fontSize: kTextLabel,
-                                fontWeight: FontWeight.w500,
-                                color: c.inkMute,
-                                letterSpacing: 0.8,
-                              ),
-                            ),
-                            Text(
-                              '$totalExercises',
-                              style: bodyStyle(
-                                fontSize: kTextLabel,
-                                fontWeight: FontWeight.w500,
-                                color: c.inkMute,
-                                letterSpacing: 0.8,
-                              ),
-                            ),
-                          ],
+                        // ── Warm-up section ──────────────────────────
+                        WarmupHeader(
+                          count: _draft.warmup.length,
+                          isExpanded: _warmupExpanded,
+                          onTap: () =>
+                              setState(() => _warmupExpanded = !_warmupExpanded),
                         ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: kSpaceMd),
-                        child: Column(
-                          children: [
-                            _buildExerciseList(),
-                            GestureDetector(
-                              onTap: _openExercisePicker,
-                              child: Container(
-                                height: 50,
-                                decoration: BoxDecoration(
-                                  color: Colors.transparent,
-                                  borderRadius: BorderRadius.circular(kRadius),
-                                  border: Border.all(
-                                    color: c.hairline,
-                                    width: 1.5,
-                                  ),
+                        if (_warmupExpanded)
+                          WarmupList(
+                            exercises: _draft.warmup,
+                            onAdd: () => setState(_draft.addWarmup),
+                            onRemove: (i) =>
+                                setState(() => _draft.removeWarmup(i)),
+                          ),
+                        const SizedBox(height: 18),
+
+                        // ── Main exercises section ────────────────────
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(kSpaceMd, 4, kSpaceMd, 10),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'EXERCISES',
+                                style: bodyStyle(
+                                  fontSize: kTextLabel,
+                                  fontWeight: FontWeight.w500,
+                                  color: c.inkMute,
+                                  letterSpacing: 0.8,
                                 ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.add_rounded,
-                                      size: 18,
-                                      color: c.ink,
+                              ),
+                              Text(
+                                '$totalExercises',
+                                style: bodyStyle(
+                                  fontSize: kTextLabel,
+                                  fontWeight: FontWeight.w500,
+                                  color: c.inkMute,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: kSpaceMd),
+                          child: Column(
+                            children: [
+                              _buildExerciseList(),
+                              GestureDetector(
+                                onTap: _openExercisePicker,
+                                child: Container(
+                                  height: 50,
+                                  decoration: BoxDecoration(
+                                    color: Colors.transparent,
+                                    borderRadius: BorderRadius.circular(kRadius),
+                                    border: Border.all(
+                                      color: c.hairline,
+                                      width: 1.5,
                                     ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      'Add exercise',
-                                      style: bodyStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.add_rounded,
+                                        size: 18,
                                         color: c.ink,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        'Add exercise',
+                                        style: bodyStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: c.ink,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],

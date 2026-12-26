@@ -81,3 +81,18 @@ const List<LibraryExercise> kExerciseLibrary = [
   LibraryExercise(name: 'Jumping Jack', category: 'Cardio', isTimed: true),
   LibraryExercise(name: 'High Knees', category: 'Cardio', isTimed: true),
 ];
+
+String _normalize(String name) =>
+    name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+final Map<String, String> _categoryByNormalizedName = {
+  for (final e in kExerciseLibrary) _normalize(e.name): e.category,
+};
+
+/// The library's category for an exercise, or null when it isn't in there.
+///
+/// Exact normalised-name lookup only — no fuzzy matching. "Close-Grip Bench
+/// Press" is Arms while "Bench Press" is Chest, so substring or edit-distance
+/// matching would silently reclassify one as the other.
+String? libraryCategoryOf(String name) =>
+    _categoryByNormalizedName[_normalize(name)];

@@ -6,21 +6,11 @@ import 'package:fitness_planner/domain/models/workout_session.dart';
 
 const String kUncategorized = 'Other';
 
-String _normalize(String name) =>
-    name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-
-/// Exact normalised-name lookup only — no fuzzy matching. "Close-Grip Bench
-/// Press" is Arms while "Bench Press" is Chest, so substring or edit-distance
-/// matching would silently reclassify one as the other.
-final Map<String, String> _libraryCategoryByNormalizedName = {
-  for (final e in kExerciseLibrary) _normalize(e.name): e.category,
-};
-
 /// A set's muscle-group tag: whatever was manually recorded on it, else a
 /// library lookup by exact normalised name, else [kUncategorized].
 String resolveCategory(LoggedSet set) =>
     set.category ??
-    _libraryCategoryByNormalizedName[_normalize(set.exerciseName)] ??
+    libraryCategoryOf(set.exerciseName) ??
     kUncategorized;
 
 /// Exercise names that fell all the way through to [kUncategorized] because
@@ -33,7 +23,7 @@ Set<String> unmatchedExerciseNames(List<WorkoutSession> sessions) {
     for (final set in session.sets) {
       if (set.skipped) continue;
       if (set.category != null) continue;
-      if (_libraryCategoryByNormalizedName.containsKey(_normalize(set.exerciseName))) continue;
+      if (libraryCategoryOf(set.exerciseName) != null) continue;
       names.add(set.exerciseName);
     }
   }
