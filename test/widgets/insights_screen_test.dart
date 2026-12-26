@@ -9,6 +9,7 @@ import 'package:fitness_planner/domain/models/run_session.dart';
 import 'package:fitness_planner/domain/models/workout_session.dart';
 import 'package:fitness_planner/presentation/insights_screen.dart';
 import 'package:fitness_planner/presentation/lift_detail_screen.dart';
+import 'package:fitness_planner/presentation/widgets/insights/insights_common.dart';
 import 'package:fitness_planner/providers/run_providers.dart';
 
 import 'package:fitness_planner/data/mesocycle_repository.dart';
@@ -412,6 +413,51 @@ void main() {
     expect(find.text('5.0'), findsWidgets); // distance: strip cell + distance card
     expect(find.text('6:00'), findsWidgets); // avg pace: strip cell + fastest-pace PR card
     expect(find.text('FASTEST PACE'), findsOneWidget);
+  });
+
+  for (final (label, caption) in [
+    ('8W', 'last 8 weeks'),
+    ('6M', 'last 6 months'),
+    ('1Y', 'last year'),
+    ('All', 'your full history'),
+  ]) {
+    testWidgets('the $label window is described as "$caption"', (tester) async {
+      seedFourSessionProgressingLift(fakeRepo);
+
+      await pumpInsights(tester);
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('top three sets averaged, $caption.'), findsOneWidget);
+    });
+  }
+
+  for (final (firstWeekMeters, arrow, percent) in [
+    (4000.0, Icons.arrow_upward_rounded, '25%'),
+    (10000.0, Icons.arrow_downward_rounded, '50%'),
+  ]) {
+    testWidgets('5 km this week after ${firstWeekMeters ~/ 1000} km in the first week shows a $percent change',
+        (tester) async {
+      final monday = _mondayOf(DateTime.now());
+      final firstWeek = DateTime(monday.year, monday.month, monday.day - 7 * 7, 7);
+      fakeRunRepo.store['first'] = RunSession(
+        id: 'first',
+        startedAt: firstWeek,
+        endedAt: firstWeek.add(const Duration(minutes: 30)),
+        distanceMeters: firstWeekMeters,
+        runType: RunType.easy,
+      );
+      fakeRunRepo.store['now'] = buildRunSession(id: 'now', startedAt: monday); // 5 km
+
+      await pumpInsights(tester);
+
+      expect(find.byIcon(arrow), findsOneWidget);
+      expect(find.text(percent), findsOneWidget);
+    });
+  }
+
+  test('counts are grouped in thousands', () {
+    expect([999, 1000, 1234567].map(fmtCount), ['999', '1,000', '1,234,567']);
   });
 
   testWidgets('Strength mode filters the fastest-pace record out of Recent records', (tester) async {
