@@ -64,14 +64,18 @@ class HealthService {
     }
   }
 
-  /// Checks whether Health Connect READ permissions are already granted
-  /// without showing a permission prompt.
-  Future<bool> hasPermissions() async {
-    await _ensureConfigured();
+  /// Whether workouts may be read, or null when that can't be checked.
+  ///
+  /// Checked apart from the request, which succeeds when any one type is
+  /// allowed. Reading workouts without access gives no error, just no data.
+  Future<bool?> _canReadWorkouts() async {
     try {
-      return await _health.hasPermissions(_types, permissions: _permissions) ?? false;
+      return await _health.hasPermissions(
+        [HealthDataType.WORKOUT],
+        permissions: [HealthDataAccess.READ],
+      );
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
@@ -89,23 +93,17 @@ class HealthService {
   }) async {
     await _ensureConfigured();
 
-    // hasPermissions() returns null (→ false) for READ-only on Android Health
-    // Connect — the platform intentionally hides read-permission status for
-    // privacy. Gating on it always re-triggers the consent flow. Instead, we
-    // fire requestAuthorization() to surface the dialog when truly needed. It
-    // also returns false when the user closes that dialog after giving access
-    // earlier, so the data fetch below is the real access test.
-    //
     // Pass [requestPermission] false when syncing on app resume: the consent
     // screen would itself resume the app and start another sync.
-    var granted = true;
     if (requestPermission) {
       try {
-        granted = await requestAuthorization();
+        await requestAuthorization();
       } catch (_) {}
     }
-    const noAccess = HealthServiceException(
-        'PlateUp can\'t read your runs. Allow access in Health Connect, then sync again.');
+    if (await _canReadWorkouts() == false) {
+      throw const HealthServiceException(
+          'PlateUp can\'t read your runs. Allow access in Health Connect, then sync again.');
+    }
 
     final now = DateTime.now();
 
@@ -118,10 +116,8 @@ class HealthService {
         endTime: now,
       );
     } catch (e) {
-      if (!granted) throw noAccess;
       throw HealthServiceException('Failed to read workouts from Health Connect: $e');
     }
-    if (!granted && workoutPoints.isEmpty) throw noAccess;
 
     // Filter to RUNNING (outdoor and treadmill) activity types only.
     final runningPoints = workoutPoints.where((p) {
