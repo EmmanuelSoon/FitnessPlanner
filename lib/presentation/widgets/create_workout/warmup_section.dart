@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:fitness_planner/domain/models/exercise.dart';
+import 'package:fitness_planner/domain/workout_draft.dart';
 import 'package:fitness_planner/presentation/widgets/create_workout/warmup_exercise_card.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
 
@@ -69,12 +70,14 @@ class WarmupHeader extends StatelessWidget {
 // ─── Warm-up list ─────────────────────────────────────────────────────────
 class WarmupList extends StatelessWidget {
   final List<Exercise> exercises;
+  final ExerciseCardValues Function(Exercise) valuesOf;
   final VoidCallback onAdd;
   final ValueChanged<int> onRemove;
 
   const WarmupList({
     super.key,
     required this.exercises,
+    required this.valuesOf,
     required this.onAdd,
     required this.onRemove,
   });
@@ -94,6 +97,7 @@ class WarmupList extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 10),
               child: WarmupExerciseCard(
                 exercise: ex,
+                values: valuesOf(ex),
                 index: i + 1,
                 onRemove: () => onRemove(i),
               ),

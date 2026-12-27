@@ -1,7 +1,26 @@
 import 'package:fitness_planner/domain/models/default_warmup.dart';
 import 'package:fitness_planner/domain/models/exercise.dart';
+import 'package:fitness_planner/domain/models/exercise_library.dart';
 import 'package:fitness_planner/domain/models/superset.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
+
+/// What an exercise card shows that its [Exercise] can't hold: the reps while
+/// it is timed, the duration while it uses reps, and who chose the category.
+class ExerciseCardValues {
+  int reps;
+  Duration duration;
+
+  /// Whether the user chose the category, so that another exercise name
+  /// doesn't replace it. That isn't stored for a saved exercise, so there a
+  /// category other than the library's counts as chosen.
+  bool categoryChosen;
+
+  ExerciseCardValues._of(Exercise e)
+    : reps = e.reps,
+      duration = e.timedDuration ?? const Duration(seconds: 30),
+      categoryChosen =
+          e.category != null && e.category != libraryCategoryOf(e.name);
+}
 
 /// The workout being created or edited, before it is saved.
 ///
@@ -15,6 +34,7 @@ class WorkoutDraft {
   String? icon; // key into kWorkoutIcons
   final List<Superset> exercises;
   final List<Exercise> warmup;
+  final Map<Exercise, ExerciseCardValues> _cardValues = Map.identity();
 
   WorkoutDraft._({
     this._existingId,
@@ -57,6 +77,11 @@ class WorkoutDraft {
     timedDuration: e.timedDuration,
     category: e.category,
   );
+
+  /// Kept here and not in the card: linking a superset or closing the warm-up
+  /// builds a new card for the same exercise.
+  ExerciseCardValues cardValuesOf(Exercise e) =>
+      _cardValues.putIfAbsent(e, () => ExerciseCardValues._of(e));
 
   // ─── Exercises ───────────────────────────────────────────────────────
 
