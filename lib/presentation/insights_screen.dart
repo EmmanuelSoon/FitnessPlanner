@@ -20,6 +20,8 @@ import 'package:fitness_planner/presentation/widgets/insights/verdict_section.da
 import 'package:fitness_planner/presentation/widgets/insights/weekly_sets_card.dart';
 import 'package:fitness_planner/presentation/widgets/insights_charts.dart';
 import 'package:fitness_planner/presentation/widgets/pr_card.dart';
+import 'package:fitness_planner/presentation/widgets/rebuild_on_resume.dart';
+import 'package:fitness_planner/providers/clock_provider.dart';
 import 'package:fitness_planner/providers/mesocycle_providers.dart';
 import 'package:fitness_planner/providers/run_providers.dart';
 import 'package:fitness_planner/providers/session_providers.dart';
@@ -42,7 +44,8 @@ const _kWindowLabels = {
 InsightsWindow _windowForLabel(String label) =>
     _kWindowLabels.entries.firstWhere((e) => e.value == label).key;
 
-class _InsightsScreenState extends ConsumerState<InsightsScreen> {
+class _InsightsScreenState extends ConsumerState<InsightsScreen>
+    with RebuildOnResume {
   // Null until the user explicitly taps a mode: resolved to 'Running' when
   // there's nothing but run data to show (a lifter with zero runs sees
   // 'Strength' the same way), so a user with no logged workout sessions
@@ -97,7 +100,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                 data: (sessions) {
                   if (sessions.isEmpty && runs.isEmpty) return const InsightsEmptyState();
 
-                  final now = DateTime.now();
+                  final now = ref.read(clockProvider)();
                   final runWeeks = _cache.weeklyRunStatsFor(sessions, runs, now: now);
                   final runTypes = _cache.runTypesFor(sessions, runs);
                   // The selected type's own data can disappear (its last
@@ -144,7 +147,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                           windowStart: windowStartFor(
                             _window,
                             [for (final s in sessions) s.startedAt],
-                            DateTime.now(),
+                            now,
                           ),
                           setsBySessionId: setsForExercise(sessions, lift.exerciseName),
                           records: recordsForExercise(records, lift.exerciseName),

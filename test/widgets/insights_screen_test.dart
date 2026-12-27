@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fitness_planner/data/run_repository.dart';
 import 'package:fitness_planner/data/session_repository.dart';
+import 'package:fitness_planner/domain/insights/ranked_lifts.dart';
 import 'package:fitness_planner/domain/models/logged_set.dart';
 import 'package:fitness_planner/domain/models/run_session.dart';
 import 'package:fitness_planner/domain/models/workout_session.dart';
@@ -17,11 +18,13 @@ import 'package:fitness_planner/data/override_repository.dart';
 import 'package:fitness_planner/data/run_override_repository.dart';
 import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/services/notification_service.dart';
+import 'package:fitness_planner/domain/insights/insights_window.dart';
 
 import '../support/fake_repositories.dart';
 import '../support/fixtures.dart';
 import '../support/pump_app.dart';
 import '../support/reminder_fakes.dart';
+import '../support/app_fakes.dart';
 
 DateTime _mondayOf(DateTime dt) {
   final day = DateTime(dt.year, dt.month, dt.day);
@@ -647,6 +650,81 @@ void main() {
       await pumpLifts(tester, {'Bench Press': 60, 'Pull-up': 0});
 
       expect(find.text('Top three sets averaged, last 8 weeks.'), findsOneWidget);
+    });
+  });
+
+  group('after a new week starts', () {
+    late AppFakes fakes;
+
+    // Sunday evening, then Monday morning.
+    Future<void> passSunday(WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      fakes = AppFakes()..now = DateTime(2026, 2, 1, 22);
+      for (var i = 0; i < 4; i++) {
+        fakes.sessions.store['s$i'] = _liftSession(
+          id: 's$i',
+          startedAt: DateTime(2026, 1, 31 - 7 * i, 9),
+          weight: 60,
+        );
+      }
+      await pumpApp(tester, const InsightsScreen(), container: fakes.container());
+      fakes.now = DateTime(2026, 2, 2, 8);
+    }
+
+    testWidgets("returning to the app no longer counts last week's sessions", (tester) async {
+      await passSunday(tester);
+      await tester.scrollUntilVisible(find.textContaining('1 session ·'), 200,
+          scrollable: _outerScrollable);
+
+      await leaveAndResume(tester);
+
+      expect(find.textContaining('0 sessions ·'), findsOneWidget);
+    });
+
+    testWidgets('lift details use the time that the screen shows', (tester) async {
+      await passSunday(tester);
+
+      await tester.tap(find.text('Bench Press').first);
+      await tester.pumpAndSettle();
+
+      final detail = tester.widget<LiftDetailScreen>(find.byType(LiftDetailScreen));
+      expect(detail.windowStart,
+          windowStartFor(InsightsWindow.eightWeeks, const [], DateTime(2026, 2, 1, 22)));
+    });
+  });
+
+  group('the pace trend with only runs without a distance', () {
+    Future<void> pumpRunning(WidgetTester tester) async {
+      final now = DateTime.now();
+      fakeRunRepo.store['r1'] = RunSession(
+        id: 'r1',
+        startedAt: now,
+        endedAt: now.add(const Duration(minutes: 30)),
+        distanceMeters: 0,
+        runType: RunType.tempo,
+      );
+      fakeRunRepo.store['r2'] = buildRunSession(
+        id: 'r2',
+        startedAt: DateTime.now().subtract(const Duration(days: 100)),
+      );
+      await pumpInsights(tester);
+      await tester.scrollUntilVisible(find.text('Average pace'), 200, scrollable: _outerScrollable);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('says that they have no distance', (tester) async {
+      await pumpRunning(tester);
+
+      expect(find.text('No runs with a distance in the last 8 weeks.'), findsOneWidget);
+    });
+
+    testWidgets('names the selected type', (tester) async {
+      await pumpRunning(tester);
+
+      await tester.tap(find.text('Tempo').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('No "Tempo" runs with a distance in the last 8 weeks.'), findsOneWidget);
     });
   });
 }

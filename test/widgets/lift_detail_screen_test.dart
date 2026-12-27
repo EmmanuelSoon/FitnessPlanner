@@ -18,18 +18,22 @@ LiftSessionPoint _point(DateTime date, String sessionId, double value) => LiftSe
       metric: LiftMetric.weighted,
     );
 
-LoggedSet _set({required double weight, required int reps}) => LoggedSet(
+LoggedSet _set({required double weight, required int reps, int? heldSeconds}) => LoggedSet(
       exerciseName: 'Bench Press',
       targetReps: reps,
       targetWeight: weight,
       actualReps: reps,
       actualWeight: weight,
       skipped: false,
+      heldSeconds: heldSeconds,
     );
 
-LiftProgress _progress({int excludedHighRepSessions = 0}) => LiftProgress(
+LiftProgress _progress({
+  int excludedHighRepSessions = 0,
+  LiftMetric metric = LiftMetric.weighted,
+}) => LiftProgress(
       exerciseName: 'Bench Press',
-      metric: LiftMetric.weighted,
+      metric: metric,
       startValue: 60,
       currentValue: 70,
       absoluteDelta: 10,
@@ -161,34 +165,31 @@ void main() {
     );
   });
 
+  testWidgets('a reps set of a timed lift is shown in reps', (tester) async {
+    await pumpApp(
+      tester,
+      LiftDetailScreen(
+        exerciseName: 'Bench Press',
+        progress: _progress(metric: LiftMetric.holdSeconds),
+        series: series,
+        windowStart: DateTime(2026),
+        setsBySessionId: {
+          's2': [_set(weight: 0, reps: 8), _set(weight: 0, reps: 0, heldSeconds: 30)],
+        },
+        records: const [],
+      ),
+    );
+
+    expect(find.text('8 reps, 30s'), findsOneWidget);
+  });
+
   for (final (metric, caption) in [
     (LiftMetric.weighted, 'Estimated 1RM, top three sets averaged.'),
     (LiftMetric.repsPerSet, 'Reps, top three sets averaged.'),
     (LiftMetric.holdSeconds, 'Hold time, top three sets averaged.'),
   ]) {
     testWidgets('a ${metric.name} lift is captioned "$caption"', (tester) async {
-      final p = _progress();
-      await pumpDetail(
-        tester,
-        progress: LiftProgress(
-          exerciseName: p.exerciseName,
-          metric: metric,
-          startValue: p.startValue,
-          currentValue: p.currentValue,
-          absoluteDelta: p.absoluteDelta,
-          percentDelta: p.percentDelta,
-          percentPer30Days: p.percentPer30Days,
-          sessionCount: p.sessionCount,
-          excludedHighRepSessions: 0,
-          firstDate: p.firstDate,
-          lastDate: p.lastDate,
-          spanDays: p.spanDays,
-          bestDate: p.bestDate,
-          weeksSinceBest: p.weeksSinceBest,
-          isExtrapolated: p.isExtrapolated,
-          status: p.status,
-        ),
-      );
+      await pumpDetail(tester, progress: _progress(metric: metric));
 
       expect(find.text(caption), findsOneWidget);
     });
