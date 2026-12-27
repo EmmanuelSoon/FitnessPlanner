@@ -42,7 +42,8 @@ class WorkoutStartPreviewScreen extends ConsumerStatefulWidget {
 class _WorkoutStartPreviewScreenState
     extends ConsumerState<WorkoutStartPreviewScreen> {
   late final List<Superset> _exercises;
-  final Map<String, LoggedSet> _lastSetByExerciseName = {};
+  // Timed and reps sets separately: an exercise can have been switched since.
+  final Map<({String name, bool isTimed}), LoggedSet> _lastSets = {};
 
   @override
   void initState() {
@@ -54,7 +55,10 @@ class _WorkoutStartPreviewScreenState
       if (session.workoutId != widget.workout.id) continue;
       for (final s in session.sets.reversed) {
         if (!_isUsableLoggedSet(s)) continue;
-        _lastSetByExerciseName.putIfAbsent(s.exerciseName, () => s);
+        _lastSets.putIfAbsent(
+          (name: s.exerciseName, isTimed: s.heldSeconds != null),
+          () => s,
+        );
       }
     }
 
@@ -108,7 +112,10 @@ class _WorkoutStartPreviewScreenState
           showSets: isSingle || isFirstInGroup,
           showRest: isSingle || isLastInGroup,
           isInGroup: !isSingle,
-          lastSet: _lastSetByExerciseName[item.exercise.name],
+          lastSet: _lastSets[(
+            name: item.exercise.name,
+            isTimed: item.exercise.timedDuration != null,
+          )],
           onRepsChanged: (v) => setState(() => item.exercise.reps = v),
           onWeightChanged: (v) => setState(() => item.exercise.weight = v),
           onSetsChanged: (v) => setState(() => item.superset.sets = v),

@@ -393,4 +393,73 @@ void main() {
       expect(find.text('11 × 60kg'), findsNothing);
     });
   });
+
+  group('LAST TIME after an exercise switched between timed and reps', () {
+    void logSession(String id, int day, {int reps = 0, int? heldSeconds}) =>
+        fakeSessionRepo.store[id] = WorkoutSession(
+          id: id,
+          workoutId: 'w1',
+          workoutName: 'Core',
+          startedAt: DateTime(2026, 1, day),
+          endedAt: DateTime(2026, 1, day, 1),
+          completed: true,
+          sets: [
+            LoggedSet(
+              exerciseName: 'Plank',
+              targetReps: reps,
+              targetWeight: 20,
+              actualReps: reps,
+              actualWeight: 20,
+              skipped: false,
+              heldSeconds: heldSeconds,
+            ),
+          ],
+        );
+
+    Workout plank({Duration? timedDuration}) => Workout(
+          id: 'w1',
+          name: 'Core',
+          exercises: [
+            Superset(
+              exercises: [
+                Exercise(
+                  name: 'Plank',
+                  reps: 10,
+                  sets: 1,
+                  restTime: Duration.zero,
+                  timedDuration: timedDuration,
+                ),
+              ],
+              sets: 1,
+              restAfterSet: Duration.zero,
+            ),
+          ],
+        );
+
+    testWidgets('to reps shows the last reps', (tester) async {
+      logSession('older', 5, reps: 8);
+      logSession('newest', 9, heldSeconds: 45);
+
+      await pumpPreview(tester, plank());
+
+      expect(find.text('8 × 20kg'), findsOneWidget);
+    });
+
+    testWidgets('to reps is hidden when there are only holds', (tester) async {
+      logSession('newest', 9, heldSeconds: 45);
+
+      await pumpPreview(tester, plank());
+
+      expect(find.text('LAST TIME'), findsNothing);
+    });
+
+    testWidgets('to timed shows the last hold', (tester) async {
+      logSession('older', 5, heldSeconds: 45);
+      logSession('newest', 9, reps: 8);
+
+      await pumpPreview(tester, plank(timedDuration: const Duration(seconds: 30)));
+
+      expect(find.textContaining('45s'), findsOneWidget);
+    });
+  });
 }
