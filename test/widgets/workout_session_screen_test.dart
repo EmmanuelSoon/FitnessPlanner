@@ -16,6 +16,7 @@ import 'package:fitness_planner/domain/models/exercise.dart';
 import 'package:fitness_planner/domain/models/superset.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
 import 'package:fitness_planner/domain/models/workout_session.dart';
+import 'package:fitness_planner/presentation/widgets/timer_ring.dart';
 import 'package:fitness_planner/presentation/workout_complete_screen.dart';
 import 'package:fitness_planner/presentation/workout_session_screen.dart';
 import 'package:fitness_planner/services/notification_service.dart';
@@ -111,6 +112,13 @@ class _HangingNotificationService extends Fake implements NotificationService {
 String _timerLabel(WidgetTester tester) => tester
     .widget<Text>(find.byWidgetPredicate((w) => w is Text && w.style?.fontSize == 72))
     .data!;
+
+double _ringProgress(WidgetTester tester) => tester
+    .widgetList<CustomPaint>(find.byType(CustomPaint))
+    .map((w) => w.painter)
+    .whereType<TimerRingPainter>()
+    .single
+    .progress;
 
 Future<void> _openExitSheet(WidgetTester tester) async {
   await tester.tap(find.byIcon(Icons.close_rounded));
@@ -684,6 +692,382 @@ void main() {
       await pumpGroups(tester, [['Squat', 'Row']]);
 
       expect(find.text('SUPERSET'), findsNWidgets(2));
+    });
+  });
+
+  Superset single(Exercise e, {Duration rest = Duration.zero}) =>
+      Superset(exercises: [e], sets: e.sets, restAfterSet: rest);
+
+  Exercise reps(String name, {int reps = 5, int sets = 1, double weight = 0}) => Exercise(
+      name: name, reps: reps, sets: sets, restTime: Duration.zero, weight: weight);
+
+  Exercise hold(String name, {int seconds = 20, double weight = 0}) => Exercise(
+      name: name,
+      reps: 0,
+      sets: 1,
+      restTime: Duration.zero,
+      weight: weight,
+      timedDuration: Duration(seconds: seconds));
+
+  Workout workoutOf(List<Superset> groups) =>
+      Workout(id: 'w1', name: 'Test Workout', exercises: groups);
+
+  Future<void> completeSet(WidgetTester tester) async {
+    await tester.tap(find.text('Set complete'));
+    await tester.pump();
+  }
+
+  Future<void> systemBack(WidgetTester tester) async {
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+  }
+
+  group('the countdown', () {
+    testWidgets('shows the workout name', (tester) async {
+      await pumpSession(tester, _oneSetWorkout());
+
+      expect(find.text('Test Workout'), findsOneWidget);
+    });
+
+    testWidgets('counts down every second', (tester) async {
+      await pumpSession(tester, _oneSetWorkout());
+
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(find.text('3'), findsOneWidget);
+    });
+
+    testWidgets('back leaves without asking', (tester) async {
+      await pumpSession(tester, _oneSetWorkout(), fromHome: true);
+
+      await systemBack(tester);
+
+      expect(find.byType(WorkoutSessionScreen), findsNothing);
+    });
+  });
+
+  group('the exercise view', () {
+    testWidgets('closing before any set is logged leaves without asking', (tester) async {
+      await pumpSession(tester, _oneSetWorkout(), fromHome: true);
+      await skipCountdown(tester);
+
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WorkoutSessionScreen), findsNothing);
+    });
+
+    testWidgets('hides the weight of an exercise without one', (tester) async {
+      await pumpSession(tester, workoutOf([single(reps('Push-up'))]));
+      await skipCountdown(tester);
+
+      expect(find.text('WEIGHT'), findsNothing);
+    });
+
+    testWidgets('logs the weight picked on the wheel', (tester) async {
+      await pumpSession(tester, _oneSetWorkout());
+      await skipCountdown(tester);
+      await tester.tap(find.text('50'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(CupertinoPicker).first, const Offset(0, -44));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Set complete'));
+      await tester.pumpAndSettle();
+
+      expect(fakeSessionRepo.store.values.single.sets.single.actualWeight, greaterThan(50));
+    });
+
+    testWidgets('names the next exercise', (tester) async {
+      await pumpSession(tester, workoutOf([single(reps('Squat')), single(reps('Row'))]));
+      await skipCountdown(tester);
+
+      expect(find.text('Next: Row'), findsOneWidget);
+    });
+  });
+
+  group('a superset of two exercises and two sets', () {
+    Future<void> pumpPair(WidgetTester tester) async {
+      await pumpSession(
+        tester,
+        workoutOf([
+          Superset(
+            exercises: [reps('Curl'), reps('Dip')],
+            sets: 2,
+            restAfterSet: const Duration(seconds: 30),
+          ),
+        ]),
+      );
+      await skipCountdown(tester);
+    }
+
+    testWidgets('goes to the second exercise without a rest', (tester) async {
+      await pumpPair(tester);
+
+      await completeSet(tester);
+
+      expect(find.text('EXERCISE 2 / 2'), findsOneWidget);
+    });
+
+    testWidgets('rests after the last exercise of the round', (tester) async {
+      await pumpPair(tester);
+
+      await completeSet(tester);
+      await completeSet(tester);
+
+      expect(find.text('of 30s rest'), findsOneWidget);
+    });
+
+    testWidgets('goes back to the first exercise number in the next round', (tester) async {
+      await pumpPair(tester);
+      await completeSet(tester);
+      await completeSet(tester);
+
+      await tester.tap(find.text('Skip rest'));
+      await tester.pump();
+
+      expect(find.text('EXERCISE 1 / 2'), findsOneWidget);
+    });
+
+    testWidgets('counts the sets of each exercise apart', (tester) async {
+      await pumpPair(tester);
+      await completeSet(tester);
+      await completeSet(tester);
+
+      await tester.tap(find.text('Skip rest'));
+      await tester.pump();
+
+      expect(find.text('Set 2 / 2'), findsOneWidget);
+    });
+  });
+
+  group('the rest view', () {
+    Future<void> pumpRest(WidgetTester tester, {int seconds = 45, Exercise? next}) async {
+      final rest = Duration(seconds: seconds);
+      await pumpSession(
+        tester,
+        workoutOf([single(reps('Squat'), rest: rest), single(next ?? reps('Row'))]),
+      );
+      await skipCountdown(tester);
+      await completeSet(tester);
+    }
+
+    testWidgets('goes to the next exercise when the rest ends', (tester) async {
+      await pumpRest(tester, seconds: 3);
+
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(find.text('EXERCISE 2 / 2'), findsOneWidget);
+    });
+
+    testWidgets('+15s adds 15 seconds', (tester) async {
+      await pumpRest(tester);
+
+      await tester.tap(find.byIcon(Icons.add_rounded));
+      await tester.pump();
+
+      expect(_timerLabel(tester), '1:00');
+    });
+
+    testWidgets('-15s takes 15 seconds off', (tester) async {
+      await pumpRest(tester);
+
+      await tester.tap(find.byIcon(Icons.remove_rounded));
+      await tester.pump();
+
+      expect(_timerLabel(tester), '0:30');
+    });
+
+    testWidgets('-15s stops at zero', (tester) async {
+      await pumpRest(tester, seconds: 10);
+
+      await tester.tap(find.byIcon(Icons.remove_rounded));
+      await tester.pump();
+
+      expect(_timerLabel(tester), '0:00');
+    });
+
+    testWidgets('the ring shows how much of the rest has passed', (tester) async {
+      await pumpRest(tester, seconds: 40);
+
+      await tester.pump(const Duration(seconds: 10));
+
+      expect(_ringProgress(tester), 0.25);
+    });
+
+    testWidgets('shows which set of the next exercise comes up', (tester) async {
+      await pumpSession(tester, _twoSetWorkout());
+      await skipCountdown(tester);
+
+      await completeSet(tester);
+
+      expect(find.text('SET 2'), findsOneWidget);
+    });
+
+    for (final (next, text) in [
+      (reps('Row', reps: 8), '8 reps'),
+      (reps('Row', reps: 8, weight: 20), '8 × 20kg'),
+      (hold('Plank', seconds: 30), '30s hold'),
+      (hold('Plank', seconds: 30, weight: 20), '30s · 20kg'),
+    ]) {
+      testWidgets('shows "$text" for the next set', (tester) async {
+        await pumpRest(tester, next: next);
+
+        expect(find.text(text), findsOneWidget);
+      });
+    }
+  });
+
+  group('the hold view', () {
+    Future<void> pumpHold(WidgetTester tester, {double weight = 0}) async {
+      await pumpSession(tester, workoutOf([single(hold('Plank', weight: weight))]));
+      await skipCountdown(tester);
+    }
+
+    testWidgets('starts by itself after the countdown', (tester) async {
+      await pumpHold(tester);
+
+      expect(find.text('HOLDING'), findsOneWidget);
+    });
+
+    testWidgets('shows the length of the hold', (tester) async {
+      await pumpHold(tester);
+
+      expect(find.text('of 20s'), findsOneWidget);
+    });
+
+    testWidgets('shows the weight', (tester) async {
+      await pumpHold(tester, weight: 8);
+
+      expect(find.text('8kg'), findsOneWidget);
+    });
+
+    testWidgets('hides a weight of zero', (tester) async {
+      await pumpHold(tester);
+
+      expect(find.textContaining('kg'), findsNothing);
+    });
+
+    testWidgets('the ring shows how much of the hold has passed', (tester) async {
+      await pumpHold(tester); // 1 second of the hold has passed.
+
+      await tester.pump(const Duration(seconds: 4));
+
+      expect(_ringProgress(tester), 0.25);
+    });
+
+    testWidgets('pausing stops the hold', (tester) async {
+      await pumpHold(tester);
+      await tester.tap(find.text('HOLDING'));
+      await tester.pump();
+      final before = _timerLabel(tester);
+
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(_timerLabel(tester), before);
+    });
+
+    testWidgets('resuming continues the hold', (tester) async {
+      await pumpHold(tester);
+      await tester.tap(find.text('HOLDING'));
+      await tester.pump();
+
+      await tester.tap(find.text('RESUME'));
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(_timerLabel(tester), '16');
+    });
+
+    testWidgets('logs the held time when it ends', (tester) async {
+      await pumpHold(tester);
+
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pumpAndSettle();
+
+      expect(fakeSessionRepo.store.values.single.sets.single.heldSeconds, 20);
+    });
+
+    testWidgets('"Skip" logs a skipped set', (tester) async {
+      await pumpHold(tester);
+
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+
+      expect(fakeSessionRepo.store.values.single.sets.single.skipped, isTrue);
+    });
+  });
+
+  group('the exit sheet', () {
+    Future<void> openSheet(WidgetTester tester) async {
+      await pumpSession(tester, _twoSetWorkout(), fromHome: true);
+      await skipCountdown(tester);
+      await completeSet(tester);
+      await _openExitSheet(tester);
+    }
+
+    testWidgets('opens on system back', (tester) async {
+      await pumpSession(tester, _twoSetWorkout());
+      await skipCountdown(tester);
+      await completeSet(tester);
+
+      await systemBack(tester);
+
+      expect(find.text('Save your partial progress to history?'), findsOneWidget);
+    });
+
+    testWidgets('"Save progress" saves an incomplete session', (tester) async {
+      await openSheet(tester);
+
+      await tester.tap(find.text('Save progress'));
+      await tester.pumpAndSettle();
+
+      expect(fakeSessionRepo.store.values.map((s) => (s.completed, s.sets.length)), [(false, 1)]);
+    });
+
+    testWidgets('"Save progress" leaves the session', (tester) async {
+      await openSheet(tester);
+
+      await tester.tap(find.text('Save progress'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WorkoutSessionScreen), findsNothing);
+    });
+
+    testWidgets('"Discard" saves nothing', (tester) async {
+      await openSheet(tester);
+
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+
+      expect(fakeSessionRepo.store, isEmpty);
+    });
+
+    testWidgets('"Discard" leaves the session', (tester) async {
+      await openSheet(tester);
+
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WorkoutSessionScreen), findsNothing);
+    });
+  });
+
+  group('a workout without sets', () {
+    testWidgets('says that there is nothing to do', (tester) async {
+      await pumpSession(tester, workoutOf([]));
+
+      expect(find.text('No sets to perform'), findsOneWidget);
+    });
+
+    testWidgets('goes back', (tester) async {
+      await pumpSession(tester, workoutOf([]), fromHome: true);
+
+      await tester.tap(find.text('Go back'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WorkoutSessionScreen), findsNothing);
     });
   });
 }
