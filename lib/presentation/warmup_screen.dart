@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -7,6 +6,7 @@ import 'package:fitness_planner/domain/models/exercise.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
 import 'package:fitness_planner/presentation/workout_session_screen.dart';
 import 'package:fitness_planner/presentation/widgets/app_widgets.dart';
+import 'package:fitness_planner/presentation/widgets/timer_ring.dart';
 import 'package:fitness_planner/services/beep_player.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
 
@@ -350,7 +350,7 @@ class _WarmupScreenState extends State<WarmupScreen> {
                       children: [
                         CustomPaint(
                           size: const Size(200, 200),
-                          painter: _WarmupRingPainter(
+                          painter: TimerRingPainter(
                             progress: progress,
                             trackColor: c.hairline,
                             progressColor: c.accent,
@@ -488,51 +488,4 @@ class _WarmupScreenState extends State<WarmupScreen> {
       ),
     );
   }
-}
-
-// ─── Ring painter for warm-up screen ─────────────────────────────────
-class _WarmupRingPainter extends CustomPainter {
-  final double progress;
-  final Color trackColor;
-  final Color progressColor;
-
-  const _WarmupRingPainter({
-    required this.progress,
-    required this.trackColor,
-    required this.progressColor,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2 - 4;
-    const strokeWidth = 3.0;
-
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..color = trackColor
-        ..strokeWidth = strokeWidth
-        ..style = PaintingStyle.stroke,
-    );
-
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -math.pi / 2,
-      2 * math.pi * progress,
-      false,
-      Paint()
-        ..color = progressColor
-        ..strokeWidth = strokeWidth
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_WarmupRingPainter old) =>
-      old.progress != progress ||
-      old.trackColor != trackColor ||
-      old.progressColor != progressColor;
 }

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,9 +8,15 @@ import 'package:fitness_planner/domain/models/superset.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
 import 'package:fitness_planner/domain/models/workout_session.dart';
 import 'package:fitness_planner/domain/models/logged_set.dart';
+import 'package:fitness_planner/domain/session_progress.dart';
 import 'package:fitness_planner/providers/session_providers.dart';
 import 'package:fitness_planner/presentation/widgets/app_widgets.dart';
 import 'package:fitness_planner/presentation/widgets/number_picker_sheet.dart';
+import 'package:fitness_planner/presentation/widgets/workout_session/countdown_view.dart';
+import 'package:fitness_planner/presentation/widgets/workout_session/exercise_view.dart';
+import 'package:fitness_planner/presentation/widgets/workout_session/exit_workout_sheet.dart';
+import 'package:fitness_planner/presentation/widgets/workout_session/hold_view.dart';
+import 'package:fitness_planner/presentation/widgets/workout_session/rest_view.dart';
 import 'package:fitness_planner/presentation/workout_complete_screen.dart';
 import 'package:fitness_planner/services/beep_player.dart';
 import 'package:fitness_planner/theme/app_theme.dart';
@@ -414,7 +419,10 @@ class _WorkoutSessionScreenState
     // Stop the timers, or a hold that ends behind the sheet finishes the set.
     _restTimer?.cancel();
     _holdTimer?.cancel();
-    final choice = await _showExitDialog();
+    final choice = await showExitWorkoutSheet(
+      context,
+      isFinished: _unsavedSession != null,
+    );
     if (choice == 'save') {
       final saved = await _finishWorkout(completed: _unsavedSession != null);
       if (!saved) _resumeActiveTimer();
@@ -426,72 +434,6 @@ class _WorkoutSessionScreenState
     } else {
       _resumeActiveTimer();
     }
-  }
-
-  Future<String?> _showExitDialog() async {
-    final theme = AppThemeData.of(context);
-    final c = theme.c;
-    final isFinished = _unsavedSession != null;
-    return showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius:
-              BorderRadius.vertical(top: Radius.circular(kRadius + 8)),
-        ),
-        padding: EdgeInsets.fromLTRB(
-            22, 20, 22, 28 + MediaQuery.of(context).padding.bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: c.hairline,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text('Exit workout?',
-                style: displayStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w500,
-                    color: c.ink,
-                    letterSpacing: -0.3)),
-            const SizedBox(height: 10),
-            Text(
-                isFinished
-                    ? 'Save your finished workout to history?'
-                    : 'Save your partial progress to history?',
-                style: bodyStyle(
-                    fontSize: 14, color: c.inkDim, height: 1.5)),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Expanded(
-                    child: AppButton(
-                        label: 'Discard',
-                        kind: ButtonKind.outline,
-                        onPressed: () =>
-                            Navigator.pop(ctx, 'discard'))),
-                const SizedBox(width: 10),
-                Expanded(
-                    child: AppButton(
-                        label: isFinished ? 'Save workout' : 'Save progress',
-                        onPressed: () =>
-                            Navigator.pop(ctx, 'save'))),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   String _fmtElapsed() {
@@ -519,7 +461,12 @@ class _WorkoutSessionScreenState
   Widget _buildCurrentView() {
     if (_sequence.isEmpty) return _buildEmptyState();
     if (_unsavedSession != null) return _buildUnsavedView();
-    if (_isCountingDown) return _buildCountdownView();
+    if (_isCountingDown) {
+      return CountdownView(
+        seconds: _countdownSeconds,
+        workoutName: widget.workout.name,
+      );
+    }
     if (_isResting) return _buildRestView();
     if (_isHolding) return _buildHoldView();
     return _buildExerciseView();
@@ -584,51 +531,6 @@ class _WorkoutSessionScreenState
     );
   }
 
-  // ─── Countdown view (Item 2.3) ────────────────────────────────────────
-  Widget _buildCountdownView() {
-    final theme = AppThemeData.of(context);
-    final c = theme.c;
-    return Scaffold(
-      backgroundColor: c.bg,
-      body: SafeArea(
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'GET READY',
-                style: bodyStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: c.inkMute,
-                  letterSpacing: 1.5,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                '$_countdownSeconds',
-                style: monoStyle(
-                  fontSize: 112,
-                  color: c.ink,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                widget.workout.name,
-                style: displayStyle(
-                  fontSize: 20,
-                  color: c.inkDim,
-                  letterSpacing: -0.3,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildEmptyState() {
     final theme = AppThemeData.of(context);
     final c = theme.c;
@@ -673,770 +575,71 @@ class _WorkoutSessionScreenState
     );
   }
 
-  // ─── Active exercise view ─────────────────────────────────────────────
+  WorkoutSlot? get _next =>
+      _index + 1 < _sequence.length ? _sequence[_index + 1] : null;
+
   Widget _buildExerciseView() {
-    final theme = AppThemeData.of(context);
-    final c = theme.c;
     final e = _sequence[_index];
-    final nextEx =
-        _index + 1 < _sequence.length ? _sequence[_index + 1] : null;
-
-    final completedSetsSoFar = _logged
-        .where((l) => l.exerciseName == e.name)
-        .length;
-    final totalSetsForExercise =
-        _sequence.where((s) => s.name == e.name).length;
-    final currentSetIndex = completedSetsSoFar;
-
-    // Build the ordered list of unique exercise names as they first appear in
-    // the sequence.  This gives the correct 1-based display number even during
-    // superset interleaving (where exercises alternate before any one of them
-    // finishes all its sets).
-    final orderedUniqueExercises = <String>[];
-    for (final slot in _sequence) {
-      if (!orderedUniqueExercises.contains(slot.name)) {
-        orderedUniqueExercises.add(slot.name);
-      }
-    }
-    final currentExerciseNumber =
-        orderedUniqueExercises.indexOf(e.name) + 1;
-
-    return Scaffold(
-      backgroundColor: c.bg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Header: close button only (timer moved below progress bar)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
-              child: Row(
-                children: [
-                  AppIconButton(
-                    icon: Icons.close_rounded,
-                    onPressed: _handleBackPressed,
-                  ),
-                ],
-              ),
-            ),
-            // Progress info
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'EXERCISE $currentExerciseNumber / $_totalExercises',
-                        style: bodyStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: c.inkDim,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      Text(
-                        'Set ${currentSetIndex + 1} / $totalSetsForExercise',
-                        style: bodyStyle(fontSize: 12, color: c.inkDim),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: List.generate(totalSetsForExercise, (i) {
-                      final done = i < currentSetIndex;
-                      final active = i == currentSetIndex;
-                      return Expanded(
-                        child: Container(
-                          margin: EdgeInsets.only(
-                              right: i < totalSetsForExercise - 1 ? 3 : 0),
-                          height: 3,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(2),
-                            color: done
-                                ? c.accent
-                                : active
-                                    ? c.ink
-                                    : c.hairline,
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            // Item 1.3 — centred elapsed timer below progress bar
-            Text(
-              _fmtElapsed(),
-              style: monoStyle(fontSize: 28, color: c.inkDim),
-            ),
-            const SizedBox(height: 2),
-            // Hero content
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 22, vertical: 16),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    // Superset badge
-                    if (_sequence[_index].isInSuperset)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: c.accent.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            'SUPERSET',
-                            style: bodyStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: c.accent,
-                              letterSpacing: 1.2,
-                            ),
-                          ),
-                        ),
-                      ),
-                    // Exercise name
-                    Text(
-                      e.name,
-                      style: displayStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w500,
-                        color: c.ink,
-                        letterSpacing: -0.6,
-                        height: 1.05,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 28),
-                    // Hero numbers — Item 1.2: hide weight when 0
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        _BigNumber(
-                          value: '$_actualReps',
-                          label: 'reps',
-                          onTap: () {
-                            // A touch from before the save gets past the
-                            // AbsorbPointer.
-                            if (_isFinishing) return;
-                            openRepsPicker(
-                              context,
-                              _actualReps,
-                              (v) => setState(() => _actualReps = v),
-                            );
-                          },
-                        ),
-                        if (e.weight > 0) ...[
-                          Container(
-                            width: 1,
-                            height: 64,
-                            color: c.hairline,
-                            margin: const EdgeInsets.symmetric(
-                                horizontal: 28),
-                          ),
-                          _BigNumber(
-                            value: fmtWeight(_actualWeight),
-                            label: 'weight',
-                            unit: 'kg',
-                            onTap: () {
-                              if (_isFinishing) return;
-                              openWeightPicker(
-                                context,
-                                _actualWeight,
-                                (v) => setState(() => _actualWeight = v),
-                              );
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 28),
-                    if (nextEx != null)
-                      _sequence[_index].continuesRound
-                          // Intra-superset: instant transition to next exercise
-                          ? Row(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.link_rounded,
-                                    size: 12, color: c.accent),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'SUPERSET',
-                                  style: bodyStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: c.accent,
-                                    letterSpacing: 1.0,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Icon(Icons.arrow_forward_rounded,
-                                    size: 12, color: c.inkMute),
-                                const SizedBox(width: 4),
-                                Text(
-                                  nextEx.name,
-                                  style: bodyStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: c.inkMute,
-                                    letterSpacing: 0.3,
-                                  ),
-                                ),
-                              ],
-                            )
-                          // Normal next-exercise hint
-                          : Row(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.chevron_right_rounded,
-                                    size: 12, color: c.inkMute),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Next: ${nextEx.name}',
-                                  style: bodyStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: c.inkMute,
-                                    letterSpacing: 0.6,
-                                  ),
-                                ),
-                              ],
-                            ),
-                  ],
-                ),
-              ),
-            ),
-            // CTA + skip
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                  18, 0, 18, 16 + MediaQuery.of(context).padding.bottom),
-              child: Column(
-                children: [
-                  GestureDetector(
-                    onTap: _finishSet,
-                    child: Container(
-                      width: double.infinity,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        color: c.accent,
-                        borderRadius:
-                            BorderRadius.circular(kRadius + 6),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.check_rounded,
-                              size: 22, color: c.accentInk),
-                          const SizedBox(width: 10),
-                          Text(
-                            'Set complete',
-                            style: bodyStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                              color: c.accentInk,
-                              letterSpacing: 0.1,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  AppButton(
-                    label: 'Skip set',
-                    kind: ButtonKind.ghost,
-                    onPressed: _skipSet,
-                    full: true,
-                    small: true,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    return ExerciseView(
+      exercise: e,
+      next: _next,
+      exerciseNumber: exerciseNumberAt(_sequence, _index),
+      exerciseCount: exerciseCountOf(_sequence),
+      setNumber: nextSetNumber(_logged, e.name),
+      setCount: setCountOf(_sequence, e.name),
+      elapsed: _fmtElapsed(),
+      reps: _actualReps,
+      weight: _actualWeight,
+      onClose: _handleBackPressed,
+      onPickReps: () {
+        // A touch from before the save gets past the AbsorbPointer.
+        if (_isFinishing) return;
+        openRepsPicker(
+          context,
+          _actualReps,
+          (v) => setState(() => _actualReps = v),
+        );
+      },
+      onPickWeight: () {
+        if (_isFinishing) return;
+        openWeightPicker(
+          context,
+          _actualWeight,
+          (v) => setState(() => _actualWeight = v),
+        );
+      },
+      onFinishSet: _finishSet,
+      onSkipSet: _skipSet,
     );
   }
 
-  int get _totalExercises =>
-      _sequence.map((e) => e.name).toSet().length;
-
-  // ─── Rest timer view ──────────────────────────────────────────────────
   Widget _buildRestView() {
-    final theme = AppThemeData.of(context);
-    final c = theme.c;
-    final nextEx =
-        _index + 1 < _sequence.length ? _sequence[_index + 1] : null;
-    final progress = _restTotal > 0
-        ? (1.0 - _restSecondsRemaining / _restTotal).clamp(0.0, 1.0)
-        : 1.0;
-
-    String fmtSec(int s) {
-      final m = s ~/ 60, r = s % 60;
-      return '$m:${r.toString().padLeft(2, '0')}';
-    }
-
-    return Scaffold(
-      backgroundColor: c.bg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Header
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
-              child: Row(
-                children: [
-                  AppIconButton(
-                    icon: Icons.close_rounded,
-                    onPressed: _handleBackPressed,
-                  ),
-                  const Spacer(),
-                  GestureDetector(
-                    onTap: _togglePause,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Text(
-                        _isPaused ? 'RESUME' : 'RESTING',
-                        style: bodyStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: c.inkDim,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // Item 1.3 — centred elapsed timer (rest view)
-            Text(
-              _fmtElapsed(),
-              style: monoStyle(fontSize: 28, color: c.inkDim),
-            ),
-            const SizedBox(height: 12),
-            // Item 1.5 — next set info, near the top
-            if (nextEx != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 22),
-                child: Column(
-                  children: [
-                    Text(
-                      'SET ${_loggedSetsFor(nextEx.name) + 1}',
-                      style: bodyStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: c.inkMute,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      nextEx.name,
-                      style: displayStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w500,
-                        color: c.ink,
-                        letterSpacing: -0.5,
-                        height: 1.1,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      nextEx.timedDuration != null
-                          ? (nextEx.weight > 0
-                              ? '${nextEx.timedDuration!.inSeconds}s · ${fmtWeight(nextEx.weight)}kg'
-                              : '${nextEx.timedDuration!.inSeconds}s hold')
-                          : (nextEx.weight > 0
-                              ? '${nextEx.reps} × ${fmtWeight(nextEx.weight)}kg'
-                              : '${nextEx.reps} reps'),
-                      style: bodyStyle(
-                        fontSize: 15,
-                        color: c.inkDim,
-                        letterSpacing: 0.1,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Divider(color: c.hairline, thickness: 1),
-                  ],
-                ),
-              ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 22),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    // Circular timer — constrained to 260×260
-                    SizedBox(
-                      width: 260,
-                      height: 260,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          CustomPaint(
-                            size: const Size(260, 260),
-                            painter: _RingPainter(
-                              progress: progress,
-                              trackColor: c.hairline,
-                              progressColor: c.accent,
-                            ),
-                          ),
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                fmtSec(_restSecondsRemaining),
-                                style: displayStyle(
-                                  fontSize: 72,
-                                  fontWeight: FontWeight.w400,
-                                  color: c.ink,
-                                  letterSpacing: -3,
-                                  height: 1.0,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'of ${_restTotal}s rest',
-                                style: bodyStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                  color: c.inkMute,
-                                  letterSpacing: 0.8,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    // Item 1.1 — −15s | +15s under the ring
-                    const SizedBox(height: 20),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        SizedBox(
-                          width: 120,
-                          child: AppButton(
-                            label: '15s',
-                            kind: ButtonKind.outline,
-                            icon: Icons.remove_rounded,
-                            onPressed: () => _subtractRestTime(15),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        SizedBox(
-                          width: 120,
-                          child: AppButton(
-                            label: '15s',
-                            kind: ButtonKind.outline,
-                            icon: Icons.add_rounded,
-                            onPressed: () => _addRestTime(15),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            // Skip rest — full-width at the bottom
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                  18, 0, 18, 16 + MediaQuery.of(context).padding.bottom),
-              child: AppButton(
-                label: 'Skip rest',
-                icon: Icons.skip_next_rounded,
-                full: true,
-                onPressed: _skipRest,
-              ),
-            ),
-          ],
-        ),
-      ),
+    final next = _next;
+    return RestView(
+      next: next,
+      nextSetNumber: next == null ? 1 : nextSetNumber(_logged, next.name),
+      secondsRemaining: _restSecondsRemaining,
+      totalSeconds: _restTotal,
+      elapsed: _fmtElapsed(),
+      isPaused: _isPaused,
+      onClose: _handleBackPressed,
+      onTogglePause: _togglePause,
+      onAddTime: _addRestTime,
+      onSubtractTime: _subtractRestTime,
+      onSkip: _skipRest,
     );
   }
 
-  // ─── Hold-timer view ──────────────────────────────────────────────────
   Widget _buildHoldView() {
-    final theme = AppThemeData.of(context);
-    final c = theme.c;
-    final e = _sequence[_index];
-    final progress = _holdTotal > 0
-        ? (1.0 - _holdSecondsRemaining / _holdTotal).clamp(0.0, 1.0)
-        : 1.0;
-
-    return Scaffold(
-      backgroundColor: c.bg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
-              child: Row(
-                children: [
-                  AppIconButton(
-                    icon: Icons.close_rounded,
-                    onPressed: _handleBackPressed,
-                  ),
-                  const Spacer(),
-                  GestureDetector(
-                    onTap: _toggleHoldPause,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Text(
-                        _isPaused ? 'RESUME' : 'HOLDING',
-                        style: bodyStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: c.inkDim,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              _fmtElapsed(),
-              style: monoStyle(fontSize: 28, color: c.inkDim),
-            ),
-            const SizedBox(height: 4),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 260,
-                    height: 260,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        CustomPaint(
-                          size: const Size(260, 260),
-                          painter: _RingPainter(
-                            progress: progress,
-                            trackColor: c.hairline,
-                            progressColor: c.accent,
-                          ),
-                        ),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '$_holdSecondsRemaining',
-                              style: displayStyle(
-                                fontSize: 72,
-                                fontWeight: FontWeight.w400,
-                                color: c.ink,
-                                letterSpacing: -3,
-                                height: 1.0,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'of ${_holdTotal}s',
-                              style: bodyStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: c.inkMute,
-                                letterSpacing: 0.8,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 32),
-                    child: Text(
-                      e.name,
-                      style: displayStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w500,
-                        color: c.ink,
-                        letterSpacing: -0.5,
-                        height: 1.1,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                  if (e.weight > 0) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      '${fmtWeight(e.weight)}kg',
-                      style: bodyStyle(
-                        fontSize: 15,
-                        color: c.inkDim,
-                        letterSpacing: 0.1,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                  18, 0, 18, 16 + MediaQuery.of(context).padding.bottom),
-              child: AppButton(
-                label: 'Skip',
-                kind: ButtonKind.ghost,
-                icon: Icons.skip_next_rounded,
-                full: true,
-                small: true,
-                onPressed: _skipSet,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return HoldView(
+      exercise: _sequence[_index],
+      secondsRemaining: _holdSecondsRemaining,
+      totalSeconds: _holdTotal,
+      elapsed: _fmtElapsed(),
+      isPaused: _isPaused,
+      onClose: _handleBackPressed,
+      onTogglePause: _toggleHoldPause,
+      onSkip: _skipSet,
     );
   }
-
-  int _loggedSetsFor(String name) =>
-      _logged.where((l) => l.exerciseName == name).length;
-}
-
-// ─── Big tappable number widget ───────────────────────────────────────
-// Tapping opens a scroll-wheel picker rather than the keyboard.
-class _BigNumber extends StatelessWidget {
-  final String value;
-  final String label;
-  final String? unit;
-  final VoidCallback onTap;
-
-  const _BigNumber({
-    required this.value,
-    required this.label,
-    this.unit,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = AppThemeData.of(context);
-    final c = theme.c;
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 90),
-                child: Text(
-                  value,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: displayStyle(
-                    fontSize: 84,
-                    fontWeight: FontWeight.w400,
-                    color: c.ink,
-                    letterSpacing: -3,
-                    height: 0.9,
-                  ),
-                ),
-              ),
-              if (unit != null)
-                Text(
-                  unit!,
-                  style: bodyStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w400,
-                    color: c.inkDim,
-                    letterSpacing: 0,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label.toUpperCase(),
-                style: bodyStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: c.inkMute,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              const SizedBox(width: 3),
-              Icon(Icons.unfold_more_rounded, size: 12, color: c.inkMute),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─── Circular ring painter ─────────────────────────────────────────────
-class _RingPainter extends CustomPainter {
-  final double progress;
-  final Color trackColor;
-  final Color progressColor;
-
-  const _RingPainter({
-    required this.progress,
-    required this.trackColor,
-    required this.progressColor,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2 - 4;
-    const strokeWidth = 3.0;
-
-    final trackPaint = Paint()
-      ..color = trackColor
-      ..strokeWidth = strokeWidth
-      ..style = PaintingStyle.stroke;
-    canvas.drawCircle(center, radius, trackPaint);
-
-    final progressPaint = Paint()
-      ..color = progressColor
-      ..strokeWidth = strokeWidth
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    const startAngle = -math.pi / 2;
-    final sweepAngle = 2 * math.pi * progress;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      startAngle,
-      sweepAngle,
-      false,
-      progressPaint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter old) =>
-      old.progress != progress ||
-      old.trackColor != trackColor ||
-      old.progressColor != progressColor;
 }
