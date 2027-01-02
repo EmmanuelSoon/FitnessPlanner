@@ -8,8 +8,8 @@
 - [x] PR 4: Move the create-workout form logic into `WorkoutDraft` (#81)
 - [x] PR 5: Move the insights logic into `domain/insights` (#82)
 - [x] PR 6: Move the insights widgets into their own files (#83)
-- [x] PR 7: Move the workout-session views into their own files
-- [ ] PR 8: Move the calendar sheets into their own files
+- [x] PR 7: Move the workout-session views into their own files (#87)
+- [x] PR 8: Move the calendar sheets into their own files
 
 ## Context
 

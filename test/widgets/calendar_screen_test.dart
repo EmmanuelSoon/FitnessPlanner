@@ -14,6 +14,7 @@ import 'package:fitness_planner/data/workout_repository.dart';
 import 'package:fitness_planner/domain/models/day_override.dart';
 import 'package:fitness_planner/domain/models/mesocycle.dart';
 import 'package:fitness_planner/domain/models/planned_run.dart';
+import 'package:fitness_planner/domain/models/run_override.dart';
 import 'package:fitness_planner/domain/models/run_session.dart';
 import 'package:fitness_planner/domain/models/workout.dart';
 import 'package:fitness_planner/domain/schedule/schedule_logic.dart';
@@ -534,6 +535,248 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(MesocycleSetupScreen), findsOneWidget);
+      });
+    });
+
+    Future<void> tapAction(WidgetTester tester, String label) async {
+      await tester.ensureVisible(inSheet(label));
+      await tester.pumpAndSettle();
+      await tester.tap(inSheet(label));
+      await tester.pumpAndSettle();
+    }
+
+    /// Opens the sheet of 5 January, the Monday with Push Day and a run.
+    Future<void> tapMondayAction(WidgetTester tester, String label) async {
+      await pumpDay(tester);
+      await tapDay(tester, 5);
+      await tapAction(tester, label);
+    }
+
+    Future<void> pickDate(WidgetTester tester, int day) async {
+      await tester.tap(
+          find.descendant(of: find.byType(DatePickerDialog), matching: find.text('$day')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> cancelDate(WidgetTester tester) async {
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    }
+
+    group('the workout of a day', () {
+      DayOverride? savedOn(int day) => fakes.overrides.get('m1', DateTime(2026, 1, day));
+
+      testWidgets('moves to the picked date', (tester) async {
+        await tapMondayAction(tester, 'Move to another date');
+
+        await pickDate(tester, 8);
+
+        expect(savedOn(8)?.workoutId, 'w1');
+      });
+
+      testWidgets('leaves a rest day behind when it moves', (tester) async {
+        await tapMondayAction(tester, 'Move to another date');
+
+        await pickDate(tester, 8);
+
+        expect(savedOn(5)?.kind, OverrideKind.rest);
+      });
+
+      testWidgets('shows on the new date after it moves', (tester) async {
+        await tapMondayAction(tester, 'Move to another date');
+
+        await pickDate(tester, 8);
+        await tapDay(tester, 8);
+
+        expect(inSheet('Push Day'), findsOneWidget);
+      });
+
+      testWidgets('stays when the date picker is cancelled', (tester) async {
+        await tapMondayAction(tester, 'Move to another date');
+
+        await cancelDate(tester);
+
+        expect(fakes.overrides.store, isEmpty);
+      });
+
+      testWidgets('goes back to the plan with "Reset to scheduled"', (tester) async {
+        await fakes.overrides.save(buildDayOverride(date: DateTime(2026, 1, 5)));
+
+        await tapMondayAction(tester, 'Reset to scheduled');
+
+        expect(savedOn(5), isNull);
+      });
+
+      testWidgets('cannot be reset when it follows the plan', (tester) async {
+        await pumpDay(tester);
+
+        await tapDay(tester, 5);
+
+        expect(inSheet('Reset to scheduled'), findsNothing);
+      });
+    });
+
+    group('the planned run of a day', () {
+      const tempo = PlannedRun(type: RunType.tempo, targetDistanceMeters: 8000);
+
+      RunOverride? savedOn(int day) => fakes.runOverrides.get('m1', DateTime(2026, 1, day));
+
+      Future<void> saveOverride({PlannedRun? run}) => fakes.runOverrides.save(RunOverride(
+            mesocycleId: 'm1',
+            date: DateTime(2026, 1, 5),
+            kind: run == null ? RunOverrideKind.clearRun : RunOverrideKind.setRun,
+            plannedRun: run,
+          ));
+
+      testWidgets('moves to the picked date', (tester) async {
+        await tapMondayAction(tester, 'Move run to another date');
+
+        await pickDate(tester, 8);
+
+        expect(savedOn(8)?.plannedRun?.targetDistanceMeters, 5000);
+      });
+
+      testWidgets('leaves no run behind when it moves', (tester) async {
+        await tapMondayAction(tester, 'Move run to another date');
+
+        await pickDate(tester, 8);
+
+        expect(savedOn(5)?.kind, RunOverrideKind.clearRun);
+      });
+
+      testWidgets('stays when the date picker is cancelled', (tester) async {
+        await tapMondayAction(tester, 'Move run to another date');
+
+        await cancelDate(tester);
+
+        expect(fakes.runOverrides.store, isEmpty);
+      });
+
+      testWidgets('is removed with "Clear run"', (tester) async {
+        await tapMondayAction(tester, 'Clear run');
+
+        expect(savedOn(5)?.kind, RunOverrideKind.clearRun);
+      });
+
+      testWidgets('goes back to the plan with "Reset run to scheduled"', (tester) async {
+        await saveOverride(run: tempo);
+
+        await tapMondayAction(tester, 'Reset run to scheduled');
+
+        expect(savedOn(5), isNull);
+      });
+
+      testWidgets('comes back with "Restore scheduled run" after it was cleared', (tester) async {
+        await saveOverride();
+
+        await tapMondayAction(tester, 'Restore scheduled run');
+
+        expect(savedOn(5), isNull);
+      });
+
+      testWidgets('cannot be reset when it follows the plan', (tester) async {
+        await pumpDay(tester);
+
+        await tapDay(tester, 5);
+
+        expect(inSheet('Reset run to scheduled'), findsNothing);
+      });
+
+      testWidgets('fills in the record screen with "Log this run"', (tester) async {
+        await saveOverride(run: tempo);
+
+        await tapMondayAction(tester, 'Log this run');
+
+        final screen = tester.widget<RecordRunScreen>(find.byType(RecordRunScreen));
+        expect((screen.initialRunType, screen.initialDistanceMeters), (RunType.tempo, 8000));
+      });
+    });
+
+    testWidgets('"Log a run" opens the record screen on that date', (tester) async {
+      fakes.now = DateTime(2026, 1, 7, 10);
+
+      await tapMondayAction(tester, 'Log a run');
+
+      final screen = tester.widget<RecordRunScreen>(find.byType(RecordRunScreen));
+      expect(screen.initialDate, DateTime(2026, 1, 5));
+    });
+
+    testWidgets('a completed workout shows its sets', (tester) async {
+      logSession('ws1', 'w1', 'Push Day');
+      await pumpDay(tester);
+
+      await tapDay(tester, 5);
+
+      expect(find.descendant(of: find.byType(BottomSheet), matching: find.byType(SessionBreakdown)),
+          findsOneWidget);
+    });
+
+    testWidgets('a completed workout can no longer be moved', (tester) async {
+      logSession('ws1', 'w1', 'Push Day');
+      await pumpDay(tester);
+
+      await tapDay(tester, 5);
+
+      expect(inSheet('Move to another date'), findsNothing);
+    });
+
+    testWidgets('the sheet shows its date', (tester) async {
+      await pumpDay(tester);
+
+      await tapDay(tester, 5);
+
+      expect(inSheet('MONDAY, JAN 5'), findsOneWidget);
+    });
+
+    group('the week sheets', () {
+      Future<void> tapBanner(WidgetTester tester, String label, {int restWeeks = 1}) async {
+        fakes.mesocycles.store['m1'] =
+            fakes.mesocycles.store['m1']!.copyWith(restWeeks: restWeeks);
+        await pumpDay(tester);
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('cancelling "Rest early" changes nothing', (tester) async {
+        await tapBanner(tester, 'Rest early');
+
+        await tester.tap(inSheet('Cancel'));
+        await tester.pumpAndSettle();
+
+        expect(fakes.mesocycles.store['m1']!.adjustments, isEmpty);
+      });
+
+      for (final (weeks, text) in [
+        (1, 'After it passes,'),
+        (2, 'After 2 rest weeks pass,'),
+      ]) {
+        testWidgets('"Rest early" says "$text" for $weeks rest week(s)', (tester) async {
+          await tapBanner(tester, 'Rest early', restWeeks: weeks);
+
+          expect(find.textContaining(text), findsOneWidget);
+        });
+      }
+
+      testWidgets('"Adjust" numbers the rest weeks when there are two', (tester) async {
+        await tapBanner(tester, 'Adjust', restWeeks: 2);
+
+        await tester.drag(find.byType(CupertinoPicker), const Offset(0, -44 * 5));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Rest week 2'), findsOneWidget);
+      });
+
+      testWidgets('"Adjust" saves the picked week', (tester) async {
+        await tapBanner(tester, 'Adjust');
+        await tester.drag(find.byType(CupertinoPicker), const Offset(0, -44 * 2));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Set week'));
+        await tester.pumpAndSettle();
+
+        expect(fakes.mesocycles.store['m1']!.adjustments.single.targetCycleWeekIndex, 2);
       });
     });
   });
