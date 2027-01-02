@@ -68,14 +68,21 @@ void main() {
     expect(repository.get(override.mesocycleId, override.date), isNull);
   });
 
-  test('clearMeso() removes the overrides of that mesocycle only', () async {
+  test('clearMeso() removes every override of that mesocycle', () async {
     await repository.save(buildRunOverride(mesocycleId: 'm1', date: DateTime(2026, 1, 6)));
     await repository.save(buildRunOverride(mesocycleId: 'm1', date: DateTime(2026, 1, 7)));
-    await repository.save(buildRunOverride(mesocycleId: 'm10'));
 
     await repository.clearMeso('m1');
 
     expect(repository.forMeso('m1'), isEmpty);
+  });
+
+  test("clearMeso() keeps other mesocycles' overrides, also when an id starts the same", () async {
+    await repository.save(buildRunOverride(mesocycleId: 'm1'));
+    await repository.save(buildRunOverride(mesocycleId: 'm10'));
+
+    await repository.clearMeso('m1');
+
     expect(repository.forMeso('m10'), hasLength(1));
   });
 }

@@ -3,6 +3,7 @@ import 'package:fitness_planner/domain/format.dart';
 import 'package:fitness_planner/domain/models/exercise.dart';
 import 'package:fitness_planner/domain/models/exercise_library.dart';
 import 'package:fitness_planner/domain/models/superset.dart';
+import 'package:fitness_planner/domain/workout_draft.dart';
 import 'package:fitness_planner/presentation/widgets/create_workout/exercise_name_field.dart';
 import 'package:fitness_planner/presentation/widgets/create_workout/timed_reps_chip.dart';
 import 'package:fitness_planner/presentation/widgets/exercise_library_picker.dart';
@@ -19,6 +20,7 @@ import 'package:fitness_planner/theme/app_theme.dart';
 class ExerciseSlotCard extends StatefulWidget {
   final Superset superset;
   final Exercise exercise;
+  final ExerciseCardValues values;
   final int displayIndex; // 1-based global position for the number pill
   final VoidCallback onRemove;
 
@@ -26,6 +28,7 @@ class ExerciseSlotCard extends StatefulWidget {
     super.key,
     required this.superset,
     required this.exercise,
+    required this.values,
     required this.displayIndex,
     required this.onRemove,
   });
@@ -35,39 +38,29 @@ class ExerciseSlotCard extends StatefulWidget {
 }
 
 class _ExerciseSlotCardState extends State<ExerciseSlotCard> {
-  late int _repsValue;
   late double _weightValue;
   late bool _isTimed;
-  late Duration _timedValue;
-  // Whether the category was ever explicitly set by the user (via the
-  // picker) rather than only auto-filled from a template — protects a
-  // deliberate tag from being silently replaced by a later template pick.
-  // For a saved exercise that isn't stored, so a category other than the
-  // library's counts as set by the user.
-  late bool _categoryOverridden;
+
+  ExerciseCardValues get _values => widget.values;
 
   @override
   void initState() {
     super.initState();
     final e = widget.exercise;
-    _repsValue = e.reps;
     _weightValue = e.weight;
     _isTimed = e.timedDuration != null;
-    _timedValue = e.timedDuration ?? const Duration(seconds: 30);
-    _categoryOverridden =
-        e.category != null && e.category != libraryCategoryOf(e.name);
   }
 
   void _applyTimedMutation(bool timed) {
     final e = widget.exercise;
     _isTimed = timed;
     if (timed) {
-      e.timedDuration = _timedValue;
+      e.timedDuration = _values.duration;
       e.reps = 0;
     } else {
       e.timedDuration = null;
-      if (_repsValue == 0) _repsValue = 10; // It was timed when opened.
-      e.reps = _repsValue;
+      if (_values.reps == 0) _values.reps = 10; // It was timed when opened.
+      e.reps = _values.reps;
     }
   }
 
@@ -76,14 +69,19 @@ class _ExerciseSlotCardState extends State<ExerciseSlotCard> {
   void _toggleMode() => _setTimed(!_isTimed);
 
   void _rename(String name) {
-    setState(() => widget.exercise.name = name);
+    final e = widget.exercise;
+    if (name == e.name) return;
+    setState(() {
+      e.name = name;
+      if (!_values.categoryChosen) e.category = libraryCategoryOf(name);
+    });
   }
 
   void _applyTemplate(LibraryExercise template) {
     setState(() {
       widget.exercise.name = template.name;
       if (template.isTimed != _isTimed) _applyTimedMutation(template.isTimed);
-      if (!_categoryOverridden) widget.exercise.category = template.category;
+      if (!_values.categoryChosen) widget.exercise.category = template.category;
     });
   }
 
@@ -93,7 +91,7 @@ class _ExerciseSlotCardState extends State<ExerciseSlotCard> {
       current: widget.exercise.category,
       onSelected: (category) => setState(() {
         widget.exercise.category = category;
-        _categoryOverridden = category != null;
+        _values.categoryChosen = category != null;
       }),
     );
   }
@@ -189,11 +187,11 @@ class _ExerciseSlotCardState extends State<ExerciseSlotCard> {
               if (_isTimed)
                 PickerField(
                   label: 'DURATION',
-                  value: formatClock(_timedValue.inSeconds),
+                  value: formatClock(_values.duration.inSeconds),
                   onTap: () =>
-                      openDurationPicker(context, 'DURATION', _timedValue, (v) {
+                      openDurationPicker(context, 'DURATION', _values.duration, (v) {
                         setState(() {
-                          _timedValue = v;
+                          _values.duration = v;
                           e.timedDuration = v;
                         });
                       }),
@@ -201,10 +199,10 @@ class _ExerciseSlotCardState extends State<ExerciseSlotCard> {
               else
                 PickerField(
                   label: 'REPS',
-                  value: '$_repsValue',
-                  onTap: () => openRepsPicker(context, _repsValue, (v) {
+                  value: '${_values.reps}',
+                  onTap: () => openRepsPicker(context, _values.reps, (v) {
                     setState(() {
-                      _repsValue = v;
+                      _values.reps = v;
                       e.reps = v;
                     });
                   }),

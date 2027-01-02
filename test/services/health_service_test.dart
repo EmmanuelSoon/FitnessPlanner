@@ -19,6 +19,21 @@ void main() {
         permissions: any(named: 'permissions'),
       )).thenAnswer((_) async => granted);
 
+  void answerWorkoutAccess(bool? granted) => when(() => health.hasPermissions(
+        any(),
+        permissions: any(named: 'permissions'),
+      )).thenAnswer((_) async => granted);
+
+  MockPoint runPoint() {
+    final point = MockPoint();
+    when(() => point.value).thenReturn(
+        WorkoutHealthValue(workoutActivityType: HealthWorkoutActivityType.RUNNING));
+    when(() => point.dateFrom).thenReturn(DateTime(2026, 1, 5, 7));
+    when(() => point.dateTo).thenReturn(DateTime(2026, 1, 5, 8));
+    when(() => point.uuid).thenReturn('u1');
+    return point;
+  }
+
   // Only workouts; the supporting metrics are always empty.
   void answerRead(Future<List<HealthDataPoint>> Function() read) =>
       when(() => health.getHealthDataFromTypes(
@@ -36,6 +51,7 @@ void main() {
     when(() => health.configure()).thenAnswer((_) async {});
     answerRead(() async => []);
     answerRequest(true);
+    answerWorkoutAccess(true);
   });
 
   List<HealthDataType> requestedTypes() => verify(() => health.requestAuthorization(
@@ -56,35 +72,51 @@ void main() {
         containsAll([HealthDataType.DISTANCE_DELTA, HealthDataType.TOTAL_CALORIES_BURNED]));
   });
 
-  group('when the request gives no access', () {
-    final saysSo = throwsA(isA<HealthServiceException>()
-        .having((e) => e.message, 'message', contains('Allow access in Health Connect')));
+  final saysNoAccess = throwsA(isA<HealthServiceException>()
+      .having((e) => e.message, 'message', contains('Allow access in Health Connect')));
 
-    setUp(() => answerRequest(false));
+  test('says so when only other data than workouts may be read', () async {
+    answerWorkoutAccess(false);
 
-    test('says so when there is nothing to read', () async {
-      await expectLater(service.fetchRuns(since: DateTime(2026)), saysSo);
-    });
+    await expectLater(service.fetchRuns(since: DateTime(2026)), saysNoAccess);
+  });
 
-    test('says so when reading fails', () async {
-      answerRead(() async => throw Exception('SecurityException'));
+  test('checks access to workouts alone', () async {
+    await service.fetchRuns(since: DateTime(2026));
 
-      await expectLater(service.fetchRuns(since: DateTime(2026)), saysSo);
-    });
+    final types = verify(() => health.hasPermissions(
+          captureAny(),
+          permissions: any(named: 'permissions'),
+        )).captured.single;
+    expect(types, [HealthDataType.WORKOUT]);
+  });
 
-    test('still reads what earlier access allows', () async {
-      final point = MockPoint();
-      when(() => point.value).thenReturn(
-          WorkoutHealthValue(workoutActivityType: HealthWorkoutActivityType.RUNNING));
-      when(() => point.dateFrom).thenReturn(DateTime(2026, 1, 5, 7));
-      when(() => point.dateTo).thenReturn(DateTime(2026, 1, 5, 8));
-      when(() => point.uuid).thenReturn('u1');
-      answerRead(() async => [point]);
+  test('reads what earlier access allows when the request gives nothing new', () async {
+    answerRequest(false);
+    answerRead(() async => [runPoint()]);
 
-      final runs = await service.fetchRuns(since: DateTime(2026));
+    final runs = await service.fetchRuns(since: DateTime(2026));
 
-      expect(runs.map((r) => r.id), ['hc_u1']);
-    });
+    expect(runs.map((r) => r.id), ['hc_u1']);
+  });
+
+  test('still reads when the access is unknown', () async {
+    answerWorkoutAccess(null);
+    answerRead(() async => [runPoint()]);
+
+    final runs = await service.fetchRuns(since: DateTime(2026));
+
+    expect(runs.map((r) => r.id), ['hc_u1']);
+  });
+
+  test('still reads when checking the access fails', () async {
+    when(() => health.hasPermissions(any(), permissions: any(named: 'permissions')))
+        .thenThrow(Exception('failed'));
+    answerRead(() async => [runPoint()]);
+
+    final runs = await service.fetchRuns(since: DateTime(2026));
+
+    expect(runs.map((r) => r.id), ['hc_u1']);
   });
 
   test('does not ask when told not to', () async {

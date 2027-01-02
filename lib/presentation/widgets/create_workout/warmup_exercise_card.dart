@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:fitness_planner/domain/format.dart';
 import 'package:fitness_planner/domain/models/exercise.dart';
 import 'package:fitness_planner/domain/models/exercise_library.dart';
+import 'package:fitness_planner/domain/workout_draft.dart';
 import 'package:fitness_planner/presentation/widgets/create_workout/exercise_name_field.dart';
 import 'package:fitness_planner/presentation/widgets/create_workout/timed_reps_chip.dart';
 import 'package:fitness_planner/presentation/widgets/number_picker_sheet.dart';
@@ -11,12 +12,14 @@ import 'package:fitness_planner/theme/app_theme.dart';
 // ─── Warm-up exercise card ───────────────────────────────────────────────
 class WarmupExerciseCard extends StatefulWidget {
   final Exercise exercise;
+  final ExerciseCardValues values;
   final int index;
   final VoidCallback onRemove;
 
   const WarmupExerciseCard({
     super.key,
     required this.exercise,
+    required this.values,
     required this.index,
     required this.onRemove,
   });
@@ -27,16 +30,13 @@ class WarmupExerciseCard extends StatefulWidget {
 
 class _WarmupExerciseCardState extends State<WarmupExerciseCard> {
   late bool _isTimed;
-  late int _repsValue;
-  late Duration _timedValue;
+
+  ExerciseCardValues get _values => widget.values;
 
   @override
   void initState() {
     super.initState();
-    final e = widget.exercise;
-    _isTimed = e.timedDuration != null;
-    _repsValue = e.reps;
-    _timedValue = e.timedDuration ?? const Duration(seconds: 30);
+    _isTimed = widget.exercise.timedDuration != null;
   }
 
   void _setTimed(bool timed) {
@@ -44,11 +44,11 @@ class _WarmupExerciseCardState extends State<WarmupExerciseCard> {
     setState(() {
       _isTimed = timed;
       if (timed) {
-        e.timedDuration = _timedValue;
+        e.timedDuration = _values.duration;
       } else {
         e.timedDuration = null;
-        if (_repsValue == 0) _repsValue = 10; // It was timed when opened.
-        e.reps = _repsValue;
+        if (_values.reps == 0) _values.reps = 10; // It was timed when opened.
+        e.reps = _values.reps;
       }
     });
   }
@@ -126,17 +126,17 @@ class _WarmupExerciseCardState extends State<WarmupExerciseCard> {
             children: [
               PickerField(
                 label: _isTimed ? 'DURATION' : 'REPS',
-                value: _isTimed ? formatClock(_timedValue.inSeconds) : '$_repsValue',
+                value: _isTimed ? formatClock(_values.duration.inSeconds) : '${_values.reps}',
                 onTap: () => _isTimed
-                    ? openDurationPicker(context, 'DURATION', _timedValue, (v) {
+                    ? openDurationPicker(context, 'DURATION', _values.duration, (v) {
                         setState(() {
-                          _timedValue = v;
+                          _values.duration = v;
                           e.timedDuration = v;
                         });
                       })
-                    : openRepsPicker(context, _repsValue, (v) {
+                    : openRepsPicker(context, _values.reps, (v) {
                         setState(() {
-                          _repsValue = v;
+                          _values.reps = v;
                           e.reps = v;
                         });
                       }),

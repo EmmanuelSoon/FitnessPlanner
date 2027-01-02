@@ -777,4 +777,100 @@ void main() {
       expect(find.text('Arms'), findsOneWidget);
     });
   });
+
+  group('reps and duration of a card that is built again', () {
+    Future<void> tapText(WidgetTester tester, String text) async {
+      await tester.ensureVisible(find.text(text).first);
+      await tester.tap(find.text(text).first);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> link(WidgetTester tester) async {
+      await tester.ensureVisible(find.byIcon(Icons.link_rounded).first);
+      await tester.tap(find.byIcon(Icons.link_rounded).first);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('linking a superset keeps the reps of a card on timed', (tester) async {
+      await pumpCreateWorkout(
+        tester,
+        existingWorkout: _workout(groups: [[_exercise('Row', 12)], [_exercise('Squat', 6)]]),
+      );
+      await tester.ensureVisible(find.text('🔢 Reps').last);
+      await tester.tap(find.text('🔢 Reps').last);
+      await tester.pumpAndSettle();
+
+      await link(tester);
+      await tapText(tester, '⏱ Timed');
+
+      expect(_repsFieldShowing('6'), findsOneWidget);
+    });
+
+    testWidgets('linking a superset keeps the duration of a card on reps', (tester) async {
+      await pumpCreateWorkout(
+        tester,
+        existingWorkout: _workout(groups: [
+          [_timedExercise('Hang', const Duration(seconds: 20))],
+          [_timedExercise('Plank', const Duration(seconds: 45))],
+        ]),
+      );
+      await tester.ensureVisible(find.text('⏱ Timed').last);
+      await tester.tap(find.text('⏱ Timed').last);
+      await tester.pumpAndSettle();
+
+      await link(tester);
+      await tapText(tester, '🔢 Reps');
+
+      expect(find.text('0:45'), findsOneWidget);
+    });
+
+    testWidgets('closing the warm-up keeps the duration of a card on reps', (tester) async {
+      await pumpCreateWorkout(
+        tester,
+        existingWorkout: _workout(
+          warmup: [_timedExercise('Arm Circles', const Duration(seconds: 45))],
+        ),
+      );
+      await _expandWarmup(tester);
+      await tapText(tester, '⏱ Timed');
+
+      await tapText(tester, 'WARM-UP');
+      await _expandWarmup(tester);
+      await tapText(tester, '🔢 Reps');
+
+      expect(find.text('0:45'), findsOneWidget);
+    });
+  });
+
+  group('typing another name for Bench Press', () {
+    Future<void> rename(WidgetTester tester, String name, {required String category}) async {
+      final bench = _exercise('Bench Press', 8)..category = category;
+      await pumpCreateWorkout(tester, existingWorkout: _workout(groups: [[bench]]));
+
+      await tester.tap(find.text('Bench Press'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), name);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use "$name"'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('removes its muscle group', (tester) async {
+      await rename(tester, 'Sled Push', category: 'Chest');
+
+      expect(find.text('Category'), findsOneWidget);
+    });
+
+    testWidgets('keeps a muscle group the user chose', (tester) async {
+      await rename(tester, 'Sled Push', category: 'Arms');
+
+      expect(find.text('Arms'), findsOneWidget);
+    });
+
+    testWidgets("takes the library's muscle group for a name in the library", (tester) async {
+      await rename(tester, 'bulgarian split-squat', category: 'Chest');
+
+      expect(find.text('Legs'), findsOneWidget);
+    });
+  });
 }

@@ -35,8 +35,9 @@ String _formatSetsLine(List<LoggedSet> sets, LiftMetric metric) {
     for (final s in sets)
       switch (metric) {
         LiftMetric.weighted => '${s.actualReps} @ ${fmtTrimmedNumber(s.actualWeight)}kg',
-        LiftMetric.repsPerSet => '${s.actualReps} reps',
-        LiftMetric.holdSeconds => '${s.heldSeconds ?? 0}s',
+        // A timed lift can have sets from before it was timed.
+        LiftMetric.holdSeconds when s.heldSeconds != null => '${s.heldSeconds}s',
+        LiftMetric.repsPerSet || LiftMetric.holdSeconds => '${s.actualReps} reps',
       },
   ];
   final groups = <String>[];

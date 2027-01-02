@@ -132,6 +132,7 @@ class _CreateWorkoutScreenState extends State<CreateWorkoutScreen> {
               key: ObjectKey(superset.exercises[ei]),
               superset: superset,
               exercise: superset.exercises[ei],
+              values: _draft.cardValuesOf(superset.exercises[ei]),
               displayIndex: startIndex + ei + 1,
               onRemove: () => setState(() => _draft.removeExercise(si, ei)),
             ),
@@ -199,9 +200,6 @@ class _CreateWorkoutScreenState extends State<CreateWorkoutScreen> {
                   ),
                 ),
                 Expanded(
-                  // Not a ListView: the cards keep values that aren't in the
-                  // draft (e.g. the duration while an exercise uses reps), and a
-                  // ListView drops the cards that are off the screen.
                   child: SingleChildScrollView(
                     controller: _scrollCtrl,
                     padding: const EdgeInsets.only(bottom: 110),
@@ -225,6 +223,7 @@ class _CreateWorkoutScreenState extends State<CreateWorkoutScreen> {
                         if (_warmupExpanded)
                           WarmupList(
                             exercises: _draft.warmup,
+                            valuesOf: _draft.cardValuesOf,
                             onAdd: () => setState(_draft.addWarmup),
                             onRemove: (i) =>
                                 setState(() => _draft.removeWarmup(i)),

@@ -154,6 +154,7 @@ class PaceTrendCard extends StatelessWidget {
     // an impossibly fast week on an inverted (lower-is-better) axis, so
     // they're dropped rather than zero-filled like the distance chart.
     final withPace = [for (final w in weeks) if (w.avgPaceSecPerKm != null) w];
+    final hasRuns = weeks.any((w) => w.runCount > 0);
 
     return Container(
       width: double.infinity,
@@ -181,9 +182,8 @@ class PaceTrendCard extends StatelessWidget {
           const SizedBox(height: 12),
           if (withPace.isEmpty)
             Text(
-              type == null
-                  ? 'No runs logged in the last 8 weeks.'
-                  : 'No "${runTypeLabel(type)}" runs logged in the last 8 weeks.',
+              'No ${type == null ? '' : '"${runTypeLabel(type)}" '}runs '
+              '${hasRuns ? 'with a distance' : 'logged'} in the last 8 weeks.',
               style: bodyStyle(fontSize: 13, color: c.inkMute),
             )
           else
